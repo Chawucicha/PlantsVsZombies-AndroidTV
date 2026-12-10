@@ -18,14 +18,17 @@
  */
 
 #include "PvZ/Lawn/Board/GridItem.h"
+#include "Homura/Logger.h"
 #include "PvZ/GlobalVariable.h"
 #include "PvZ/Lawn/Board/Board.h"
 #include "PvZ/Lawn/Board/Challenge.h"
 #include "PvZ/Lawn/Board/CursorObject.h"
+#include "PvZ/Lawn/Board/SeedBank.h"
 #include "PvZ/Lawn/Board/SeedPacket.h"
 #include "PvZ/Lawn/Board/ZenGarden.h"
 #include "PvZ/Lawn/GamepadControls.h"
 #include "PvZ/Lawn/LawnApp.h"
+#include "PvZ/Lawn/System/Music.h"
 #include "PvZ/Lawn/System/ReanimationLawn.h"
 #include "PvZ/Lawn/VSActionSystem.h"
 #include "PvZ/Lawn/Widget/VSSetupAddonWidget.h"
@@ -46,6 +49,82 @@ void GridItem::_constructor() {
     old_GridItem_GridItem(this);
 }
 
+namespace {
+
+bool ZombieBankHasLastStandCard(Board *theBoard) {
+    if (theBoard == nullptr) {
+        return false;
+    }
+    for (int i = 0; i < 2; ++i) {
+        SeedBank *aBank = theBoard->mSeedBank[i];
+        if (aBank == nullptr || !aBank->mIsZombie) {
+            continue;
+        }
+        for (int j = 0; j < aBank->mNumPackets; ++j) {
+            if (aBank->mSeedPackets[j].mPacketType == SeedType::SEED_ZOMBIE_BOSS) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void TrySummonLastStandBossImpl(Board *theBoard) {
+    if (theBoard == nullptr || gVSBossSummoned) {
+        return;
+    }
+    // 条件：打掉 1 个靶子，并且（死亡 50 只僵尸 或 累计受伤 15000）
+    if (gVSBossTargetLoss < 1) {
+        return;
+    }
+    if (gVSBossZombieKills < 40 && gVSBossZombieDamage < 15000) {
+        return;
+    }
+    if (!ZombieBankHasLastStandCard(theBoard)) {
+        return;
+    }
+    gVSBossSummoned = true;
+    Zombie *aBoss = theBoard->AddZombieInRow(ZombieType::ZOMBIE_BOSS, 0, 0, true);
+    // 召唤即切僵王 BGM
+    (void)aBoss;
+    // 出场动画：僵王自带 anim_enter（不存在就不播，避免崩）
+    if (aBoss != nullptr) {
+        Reanimation *aReanim = gLawnApp->ReanimationTryToGet(aBoss->mBodyReanimID);
+        if (aReanim != nullptr && aReanim->TrackExists("anim_enter")) {
+            aBoss->PlayZombieReanim("anim_enter", ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
+        }
+    }
+}
+
+} // namespace
+
+void TrySummonLastStandBoss(Board *theBoard) {
+    TrySummonLastStandBossImpl(theBoard);
+}
+
+void SyncBossLastStandProgress(Board *theBoard) {
+    if (!IsRemoteServer()) {
+        return;
+    }
+    static int sLastKills = -1, sLastTarget = -1, sLastDamage = -1;
+    static bool sLastSummoned = false;
+    if (gVSBossZombieKills == sLastKills && gVSBossTargetLoss == sLastTarget && gVSBossSummoned == sLastSummoned &&
+        gVSBossZombieDamage - sLastDamage < 100) {
+        return;
+    }
+    sLastKills = gVSBossZombieKills;
+    sLastTarget = gVSBossTargetLoss;
+    sLastDamage = gVSBossZombieDamage;
+    sLastSummoned = gVSBossSummoned;
+    U16x3UNI32x2_Event event{};
+    event.type = EventType::EVENT_SERVER_BOARD_BOSS_LAST_STAND_PROGRESS;
+    event.u16_0 = uint16_t(gVSBossZombieKills);
+    event.u16_1 = uint16_t(gVSBossTargetLoss);
+    event.u16_2 = uint16_t(gVSBossSummoned);
+    event.uni32_0.i32 = gVSBossZombieDamage;
+    netplay::PutEvent(event);
+}
+
 void GridItem::GridItemDie() {
     if (mDead) {
         return;
@@ -53,6 +132,14 @@ void GridItem::GridItemDie() {
     if (mApp->mGameScene == SCENE_PLAYING) {
         if (IsRemoteClientOrViewer()) {
             return;
+        }
+        // [MOD] 绝地反击：僵尸方每损失一个墓碑/靶子就计数，满 15 墓碑 + 2 靶子自动召唤僵王
+        if (mApp->IsVSMode() && !gVSBossSummoned) {
+            if (mGridItemType == GridItemType::GRIDITEM_MP_TARGET_ZOMBIE) {
+                ++gVSBossTargetLoss;
+                TrySummonLastStandBoss(mBoard);
+                SyncBossLastStandProgress(mBoard);
+            }
         }
         if (IsRemoteServer()) {
             U16_Event event = {{EventType::EVENT_SERVER_BOARD_GRIDITEM_DIE}, uint16_t(mBoard->mGridItems.DataArrayGetID(this))};

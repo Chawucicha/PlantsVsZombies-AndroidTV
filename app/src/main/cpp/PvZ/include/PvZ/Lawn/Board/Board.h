@@ -1029,3 +1029,4 @@ inline void (*old_Board_DrawLevel)(Board *, Sexy::Graphics *);
 inline void (*old_Board_PlantsWon)(Board *, GridItem *);
 
 #endif // PVZ_LAWN_BOARD_BOARD_H
+

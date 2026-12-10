@@ -29,6 +29,8 @@
 #include "PvZ/TodLib/Effect/Attachment.h"
 #include "PvZ/TodLib/Effect/Reanimator.h"
 
+#include <cstdio>
+
 using namespace Sexy;
 
 void ReanimatorCache::LoadCachedImages() {
@@ -56,7 +58,7 @@ void ReanimatorCache::GetPlantImageSize(SeedType theSeedType, int &theOffsetX, i
     } else if (theSeedType == SeedType::SEED_MELONPULT || theSeedType == SeedType::SEED_WINTERMELON) {
         theOffsetX = -40;
         theWidth += 40;
-    } else if (theSeedType == SeedType::SEED_COBCANNON) {
+    } else if (theSeedType == SeedType::SEED_COBCANNON || theSeedType == SeedType::SEED_COB_NEW) {
         theWidth += 80;
     }
 }
@@ -70,9 +72,9 @@ void ReanimatorCache::ReanimatorCacheInitialize() {
     for (int i = 0; i < ZombieType::NUM_ZOMBIE_TYPES; i++)
         mZombieImages[i] = nullptr;
 
-    for (int i = 0; i < EXTENDED_NUM_SEED_TYPES; i++)
+    for (int i = 0; i < EXTENDED_NUM_SEED_TYPES + 9; i++)
         msExtendedPlantImages[i] = nullptr;
-    for (int i = 0; i < EXTENDED_NUM_ZOMBIE_TYPES - NUM_CACHED_ZOMBIE_TYPES; i++)
+    for (int i = 0; i < EXTENDED_NUM_ZOMBIE_TYPES - NUM_CACHED_ZOMBIE_TYPES + 8; i++)
         msExtendedZombieImages[i] = nullptr;
 }
 
@@ -88,9 +90,9 @@ void ReanimatorCache::ReanimatorCacheDispose() {
     for (int i = 0; i < ZombieType::NUM_ZOMBIE_TYPES; i++)
         delete mZombieImages[i];
 
-    for (int i = 0; i < EXTENDED_NUM_SEED_TYPES; i++)
+    for (int i = 0; i < EXTENDED_NUM_SEED_TYPES + 9; i++)
         delete msExtendedPlantImages[i];
-    for (int i = 0; i < EXTENDED_NUM_ZOMBIE_TYPES - NUM_CACHED_ZOMBIE_TYPES; i++)
+    for (int i = 0; i < EXTENDED_NUM_ZOMBIE_TYPES - NUM_CACHED_ZOMBIE_TYPES + 8; i++)
         delete msExtendedZombieImages[i];
 }
 
@@ -101,6 +103,10 @@ void ReanimatorCache::DrawCachedPlant(Graphics *g, float thePosX, float thePosY,
     if (theDrawVariation == DrawVariation::VARIATION_IMITATER_LESS || theDrawVariation == DrawVariation::VARIATION_IMITATER || theDrawVariation == DrawVariation::VARIATION_NORMAL) {
         Image *aPlantImage = mPlantImages[theSeedType];
         if (aPlantImage == nullptr) {
+            // [MOD] 紫卡（40..48）在 VS 选卡里没有预缓存，回退到原版实现让它现场生成
+            if (theSeedType >= SeedType::SEED_MELONPULT + 1 && theSeedType < SeedType::NUM_SEED_TYPES) {
+                old_ReanimatorCache_DrawCachedPlant(this, g, thePosX, thePosY, theSeedType, theDrawVariation);
+            }
             return;
         }
         if (theDrawVariation == DrawVariation::VARIATION_IMITATER) {
@@ -127,9 +133,12 @@ void ReanimatorCache::DrawCachedPlant(Graphics *g, float thePosX, float thePosY,
 }
 
 void ReanimatorCache::DrawCachedExtendedPlant(Graphics *g, float thePosX, float thePosY, SeedType theSeedType, DrawVariation theDrawVariation) {
-    if (theSeedType < SEED_ICEBERG_LETTUCE || theSeedType >= EXTENDED_NUM_SEEDS_IN_CHOOSER) {
+    const bool aIsPurple = (theSeedType >= SeedType::SEED_MELONPULT + 1 && theSeedType < SeedType::NUM_SEED_TYPES);
+    if (!aIsPurple && (theSeedType < SEED_ICEBERG_LETTUCE || theSeedType >= EXTENDED_NUM_SEEDS_IN_CHOOSER)) {
         return;
     }
+    const int aCacheIndex = aIsPurple ? (EXTENDED_NUM_SEED_TYPES + (int(theSeedType) - (int(SeedType::SEED_MELONPULT) + 1)))
+                                      : (int(theSeedType) - int(SEED_ICEBERG_LETTUCE));
 
     MemoryImage *aImage = nullptr;
     if (theDrawVariation != DrawVariation::VARIATION_NORMAL) {
@@ -151,7 +160,7 @@ void ReanimatorCache::DrawCachedExtendedPlant(Graphics *g, float thePosX, float 
             //            mImageVariationList.AddHead(aNewImageVariation);
         }
     } else {
-        aImage = msExtendedPlantImages[theSeedType - SEED_ICEBERG_LETTUCE];
+        aImage = msExtendedPlantImages[aCacheIndex];
         if (aImage == nullptr) {
             //            aImage = MakeCachedPlantFrame(theSeedType, DrawVariation::VARIATION_NORMAL);
             int aOffsetX, aOffsetY, aWidth, aHeight;
@@ -161,9 +170,33 @@ void ReanimatorCache::DrawCachedExtendedPlant(Graphics *g, float thePosX, float 
             aMemoryGraphics.SetLinearBlend(true);
 
             PlantDefinition &aPlantDef = GetPlantDefinition(theSeedType);
-            DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, "anim_idle", theDrawVariation);
+            if (theSeedType == SeedType::SEED_GATLING_NEW) {
+                old_ReanimatorCache_DrawCachedPlant(this, &aMemoryGraphics, (float)(-aOffsetX), (float)(-aOffsetY), SeedType::SEED_GATLINGPEA, theDrawVariation);
+            } else if (theSeedType == SeedType::SEED_TWIN_NEW) {
+                old_ReanimatorCache_DrawCachedPlant(this, &aMemoryGraphics, (float)(-aOffsetX), (float)(-aOffsetY), SeedType::SEED_TWINSUNFLOWER, theDrawVariation);
+            } else if (theSeedType == SeedType::SEED_COB_NEW) {
+                const float aOldSX = aMemoryGraphics.mScaleX;
+                const float aOldSY = aMemoryGraphics.mScaleY;
+                aMemoryGraphics.mClipRect = Rect(0, 0, aWidth, aHeight);
+                aMemoryGraphics.mScaleX = 0.5f;
+                aMemoryGraphics.mScaleY = 0.5f;
+                old_ReanimatorCache_DrawCachedPlant(this, &aMemoryGraphics, (float)(-aOffsetX), (float)(-aOffsetY) + 22.0f, SeedType::SEED_COBCANNON, theDrawVariation);
+                aMemoryGraphics.mScaleX = aOldSX;
+                aMemoryGraphics.mScaleY = aOldSY;
+            } else if (theSeedType == SeedType::SEED_WINTER_NEW) {
+                const float aOldSX = aMemoryGraphics.mScaleX;
+                const float aOldSY = aMemoryGraphics.mScaleY;
+                aMemoryGraphics.mClipRect = Rect(0, 0, aWidth, aHeight);
+                aMemoryGraphics.mScaleX = 0.8f;
+                aMemoryGraphics.mScaleY = 0.8f;
+                old_ReanimatorCache_DrawCachedPlant(this, &aMemoryGraphics, (float)(-aOffsetX) + aWidth * 0.1f, (float)(-aOffsetY) + aHeight * 0.1f, SeedType::SEED_WINTERMELON, theDrawVariation);
+                aMemoryGraphics.mScaleX = aOldSX;
+                aMemoryGraphics.mScaleY = aOldSY;
+            } else {
+                DrawReanimatorFrame(&aMemoryGraphics, -aOffsetX, -aOffsetY, aPlantDef.mReanimationType, "anim_idle", theDrawVariation);
+            }
             aImage = aMemoryImage;
-            msExtendedPlantImages[theSeedType - SEED_ICEBERG_LETTUCE] = aImage;
+            msExtendedPlantImages[aCacheIndex] = aImage;
         }
     }
 
@@ -178,6 +211,139 @@ void ReanimatorCache::DrawCachedExtendedPlant(Graphics *g, float thePosX, float 
 void ReanimatorCache::DrawCachedZombie(Graphics *g, float thePosX, float thePosY, ZombieType theZombieType) {
     if (mZombieImages[theZombieType])
         TodDrawImageScaledF(g, mZombieImages[theZombieType], thePosX, thePosY, g->mScaleX, g->mScaleY);
+}
+
+void ReanimatorCache::DrawCachedRedEyeCard(Sexy::Graphics *g, float thePosX, float thePosY) {
+    // 红眼巨人卡的独立卡面（不写进 mZombieImages，避免影响其它地方）
+    static Sexy::MemoryImage *sRedEyeImage = nullptr;
+    if (sRedEyeImage == nullptr) {
+        sRedEyeImage = MakeCachedZombieFrame(ZombieType::ZOMBIE_REDEYE_GARGANTUAR);
+    }
+    if (sRedEyeImage == nullptr) {
+        return;
+    }
+    const float aSX = g->mScaleX;
+    const float aSY = g->mScaleY;
+    g->mScaleX = aSX * 0.45f;
+    g->mScaleY = aSY * 0.45f;
+    TodDrawImageScaledF(g, sRedEyeImage, thePosX, thePosY - 6.0f, g->mScaleX, g->mScaleY);
+    g->mScaleX = aSX;
+    g->mScaleY = aSY;
+}
+
+void ReanimatorCache::DrawCachedZombieEnsure(Sexy::Graphics *g, float thePosX, float thePosY, ZombieType theZombieType) {
+    // 卡面专用：私有缓存，绝不写共享的 mZombieImages
+    static Sexy::MemoryImage *sCardImages[8] = {};
+    int aSlot = (int)theZombieType % 8;
+    if (sCardImages[aSlot] == nullptr) {
+        sCardImages[aSlot] = MakeCachedZombieFrame(theZombieType);
+    }
+    if (sCardImages[aSlot] != nullptr) {
+        TodDrawImageScaledF(g, sCardImages[aSlot], thePosX, thePosY, g->mScaleX, g->mScaleY);
+    }
+}
+
+void ReanimatorCache::DrawRedEyeCardArt(Sexy::Graphics *g, float thePosX, float thePosY) {
+    // 红眼卡的专属卡面：私有缓存，不碰 mZombieImages / 扩展缓存
+    static Sexy::MemoryImage *sImage = nullptr;
+    if (sImage == nullptr) {
+        sImage = MakeCachedZombieFrame(ZombieType::ZOMBIE_REDEYE_GARGANTUAR);
+    }
+    if (sImage != nullptr) {
+        const float aSX = g->mScaleX;
+        const float aSY = g->mScaleY;
+        g->mScaleX = aSX * 0.5f;
+        g->mScaleY = aSY * 0.5f;
+        TodDrawImageScaledF(g, sImage, thePosX, thePosY - 6.0f, g->mScaleX, g->mScaleY);
+        g->mScaleX = aSX;
+        g->mScaleY = aSY;
+    }
+}
+
+void ReanimatorCache::DrawGarg2CardArt(Sexy::Graphics *g, float thePosX, float thePosY) {
+    static Sexy::MemoryImage *sBody = nullptr;
+    if (sBody == nullptr) {
+        sBody = MakeCachedZombieFrame(ZombieType::ZOMBIE_GARGANTUAR);
+    }
+    if (sBody != nullptr) {
+        const float aSX = g->mScaleX;
+        const float aSY = g->mScaleY;
+        g->mScaleX = aSX * 0.5f;
+        g->mScaleY = aSY * 0.5f;
+        TodDrawImageScaledF(g, sBody, thePosX, thePosY - 8.0f, g->mScaleX, g->mScaleY);
+        g->mScaleX = aSX;
+        g->mScaleY = aSY;
+    }
+}
+void ReanimatorCache::DrawBoss3CardArt(Sexy::Graphics *g, float thePosX, float thePosY) {
+    static Sexy::MemoryImage *sImage = nullptr;
+    if (sImage == nullptr) {
+        sImage = MakeCachedZombieFrame(ZombieType::ZOMBIE_BOSS);
+    }
+    if (sImage != nullptr) {
+        const float aSX = g->mScaleX;
+        const float aSY = g->mScaleY;
+        g->mScaleX = aSX * 0.13f;
+        g->mScaleY = aSY * 0.13f;
+        TodDrawImageScaledF(g, sImage, thePosX, thePosY, g->mScaleX, g->mScaleY);
+        g->mScaleX = aSX;
+        g->mScaleY = aSY;
+    }
+}
+
+void ReanimatorCache::DrawAirCardArt(Sexy::Graphics *g, float thePosX, float thePosY) {
+    static Sexy::MemoryImage *sImage = nullptr;
+    if (sImage == nullptr) {
+        sImage = MakeCachedZombieFrame(ZombieType::ZOMBIE_NORMAL);
+    }
+    if (sImage != nullptr) {
+        const float aSX = g->mScaleX;
+        const float aSY = g->mScaleY;
+        g->mScaleX = aSX * 0.8f;
+        g->mScaleY = aSY * 0.8f;
+        TodDrawImageScaledF(g, sImage, thePosX, thePosY, g->mScaleX, g->mScaleY);
+        g->mScaleX = aSX;
+        g->mScaleY = aSY;
+    }
+}
+
+void ReanimatorCache::DrawDancerCardArt(Sexy::Graphics *g, float thePosX, float thePosY) {
+    static Sexy::MemoryImage *sImage = nullptr;
+    if (sImage == nullptr) {
+        sImage = MakeCachedZombieFrame(ZombieType::ZOMBIE_BACKUP_DANCER);
+    }
+    if (sImage != nullptr) {
+        const float aSX = g->mScaleX;
+        const float aSY = g->mScaleY;
+        g->mScaleX = aSX * 0.7f;
+        g->mScaleY = aSY * 0.7f;
+        TodDrawImageScaledF(g, sImage, thePosX - 9.0f, thePosY - 11.0f, g->mScaleX, g->mScaleY);
+        g->mScaleX = aSX;
+        g->mScaleY = aSY;
+    }
+}
+
+void ReanimatorCache::DrawCachedBossZombie(Sexy::Graphics *g, float thePosX, float thePosY) {
+    static Sexy::MemoryImage *sBossImage = nullptr;
+    if (sBossImage == nullptr) {
+        sBossImage = MakeCachedZombieFrame(ZombieType::ZOMBIE_BOSS);
+    }
+    if (sBossImage == nullptr) {
+        return;
+    }
+    g->PushState();
+    g->SetColorizeImages(false);
+    g->SetColor(Color(255, 255, 255, 255));
+    // 先把 640 图里的驾驶舱区域缩绘成一张 88x108 的卡面专用图（一次性），再按 44x54 画进卡槽
+    static Sexy::MemoryImage *sCardImage = nullptr;
+    if (sCardImage == nullptr) {
+        sCardImage = MakeBlankCanvasImage(88, 108);
+        Sexy::Graphics aCardGraphics(sCardImage);
+        aCardGraphics.SetLinearBlend(true);
+        TodDrawImageScaledF(&aCardGraphics, sBossImage, -11.0f, -16.5f, 0.275f, 0.275f);
+    }
+    TodDrawImageScaledF(g, sCardImage, thePosX + 3.0f, thePosY + 2.0f, 0.5f, 0.5f);
+    g->PopState();
 }
 
 void ReanimatorCache::DrawCachedExtendedZombie(Sexy::Graphics *g, float thePosX, float thePosY, ZombieType theZombieType) {
@@ -207,6 +373,10 @@ Sexy::MemoryImage *ReanimatorCache::MakeCachedZombieFrame(ZombieType theZombieTy
 
     if (theZombieType == ZombieType::ZOMBIE_ZAMBONI) {
         maxWidth = 512;
+    }
+    if (theZombieType == ZombieType::ZOMBIE_BOSS) {
+        maxWidth = 640;
+        maxHeight = 640;
     }
 
     MemoryImage *aMemoryImage = MakeBlankCanvasImage(maxWidth, maxHeight);

@@ -87,6 +87,7 @@ void Challenge::_constructor() {
     old_Challenge_Challenge(this);
 
     if (mApp->IsVSMode()) {
+        msVSShuffleMode = false;
         ReanimatorEnsureDefinitionLoaded(REANIM_APPLE_CLOCK, true);
         Reanimation *aClockReanim = mApp->AddReanimation(335, 580, 0, REANIM_APPLE_CLOCK);
         aClockReanim->mAnimRate = 0;
@@ -98,12 +99,6 @@ void Challenge::_constructor() {
         mPauseStartTick = -1;
         Zombie::msDeadFollowers.clear();
         mBoard->mJacksonDanceMode = false;
-
-        if (Challenge::msVSShuffleMode) {
-            if (!gOpeningEncounter) {
-                gOpeningEncounter = new OpeningEncounter();
-            }
-        }
     }
 }
 
@@ -656,6 +651,13 @@ PlantingReason Challenge::CanPlantAt(int theGridX, int theGridY, SeedType theSee
 void Challenge::InitLevel() {
     old_Challenge_InitLevel(this);
 
+    if (mApp->IsVSMode()) {
+        gVSBossZombieKills = 0;
+        gVSBossZombieDamage = 0;
+        gVSBossTargetLoss = 0;
+        gVSBossSummoned = false;
+    }
+
     if (mApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_BUTTERED_POPCORN) {
         mBoard->NewPlant(0, 0, SeedType::SEED_COBCANNON, SeedType::SEED_NONE, -1);
         mBoard->NewPlant(0, 1, SeedType::SEED_COBCANNON, SeedType::SEED_NONE, -1);
@@ -790,6 +792,12 @@ void Challenge::IZombieSetPlantFilterEffect(Plant *thePlant, FilterEffect theFil
 ZombieType Challenge::IZombieSeedTypeToZombieType(SeedType theSeedType) {
     // 此处可修改VS和IZ中的僵尸类型
     switch (theSeedType) {
+        case SEED_ZOMBIE_GARG2_NEW:
+            return ZOMBIE_GARG3; // 新巨人（6000 血 + 红眼头），不要用原版红眼
+        case SEED_ZOMBIE_BOSS:
+            return ZOMBIE_BOSS;
+        case SEED_ZOMBIE_DANCER_NEW:
+            return ZOMBIE_BACKUP_DANCER;
         case SEED_ZOMBIE_NORMAL:
             return ZOMBIE_NORMAL;
         case SEED_ZOMBIE_TRASHCAN:

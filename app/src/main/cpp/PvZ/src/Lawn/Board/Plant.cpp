@@ -121,6 +121,10 @@ PlantDefinition gExtendedPlantDefs[]{
     {SeedType::SEED_ENDURIAN, nullptr, ReanimationType::REANIM_ENDURIAN, 0, 75, 3000, PlantSubClass::SUBCLASS_NORMAL, 0, "ENDURIAN"},
     {SeedType::SEED_RED_STINGER, nullptr, ReanimationType::REANIM_RED_STINGER, 0, 150, 750, PlantSubClass::SUBCLASS_SHOOTER, 220, "RED_STINGER"},
     {SeedType::SEED_LIGHTNING_REED, nullptr, ReanimationType::REANIM_LIGHTNING_REED, 0, 125, 750, PlantSubClass::SUBCLASS_SHOOTER, 150, "LIGHTNING_REED"},
+    {SeedType::SEED_GATLING_NEW, nullptr, ReanimationType::REANIM_GATLINGPEA, 5, 50, 6000, PlantSubClass::SUBCLASS_SHOOTER, 150, "GATLING_PEA"},
+    {SeedType::SEED_TWIN_NEW, nullptr, ReanimationType::REANIM_TWIN_SUNFLOWER, 0, 0, 6000, PlantSubClass::SUBCLASS_NORMAL, 0, "TWIN_SUNFLOWER"},
+    {SeedType::SEED_COB_NEW, nullptr, ReanimationType::REANIM_COBCANNON, 0, 150, 6000, PlantSubClass::SUBCLASS_SHOOTER, 0, "COB_CANNON"},
+    {SeedType::SEED_WINTER_NEW, nullptr, ReanimationType::REANIM_WINTER_MELON, 0, 0, 1500, PlantSubClass::SUBCLASS_SHOOTER, 0, "WINTER_MELON"},
     {SeedType::SEED_IMP_PEAR, nullptr, ReanimationType::REANIM_IMP_PEAR, 0, 100, 3000, PlantSubClass::SUBCLASS_NORMAL, 0, "IMP_PEAR"},
     {SeedType::SEED_AKEE, nullptr, ReanimationType::REANIM_AKEE, 0, 175, 750, PlantSubClass::SUBCLASS_SHOOTER, 300, "AKEE"},
 };
@@ -1072,7 +1076,10 @@ void Plant::UpdateSweetPotato() {
             continue;
         }
 
-        if (aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE || aZombie->mZombieType == ZombieType::ZOMBIE_CATAPULT || aZombie->mZombieType == ZombieType::ZOMBIE_BOSS || aZombie->ZombieNotWalking()
+        if (aZombie->mZombieType == ZombieType::ZOMBIE_GARG3
+            || (aZombie->mZombieType == ZombieType::ZOMBIE_GARGANTUAR && aZombie->mBodyMaxHealth == 6000)
+            || aZombie->mZombieType == ZombieType::ZOMBIE_REDEYE_GARGANTUAR
+            || aZombie->mZombieType == ZombieType::ZOMBIE_BUNGEE || aZombie->mZombieType == ZombieType::ZOMBIE_CATAPULT || aZombie->mZombieType == ZombieType::ZOMBIE_BOSS || aZombie->ZombieNotWalking()
             || (!aZombie->CanBeFrozen() && aZombie->mZombieType != ZombieType::ZOMBIE_PIGEON)) {
             continue;
         }
@@ -1527,13 +1534,38 @@ void Plant::DrawSeedType(Sexy::Graphics *g, SeedType theSeedType, SeedType theIm
         v25 = v25 + g->mScaleX * 80.0f;
         g->mScaleX = -g->mScaleX;
     }
+    if (theSeedType2 == SeedType::SEED_ZOMBIE_DANCER_NEW) {
+        lawnApp->mReanimatorCache->DrawDancerCardArt(g, thePosX, thePosY);
+        return;
+    }
+    if (theSeedType2 == SeedType::SEED_ZOMBIE_GARG2_NEW) {
+        lawnApp->mReanimatorCache->DrawGarg2CardArt(g, thePosX, thePosY);
+        return;
+    }
     if (Challenge::IsZombieSeedType(theSeedType2)) {
         ZombieType theZombieType = Challenge::IZombieSeedTypeToZombieType(theSeedType2);
+        // 僵王卡的卡面借用巨人僵尸（避免巨型贴图占满卡槽）
         if (theZombieType != ZombieType::ZOMBIE_INVALID) {
-            if (theZombieType < ZombieType::NUM_CACHED_ZOMBIE_TYPES) {
+            // 只针对"红眼巨人"这张卡缩放（不影响其它地方的红眼绘制）
+            const bool aIsRedEyeCard = (theSeedType2 == SeedType::SEED_ZOMBIE_GARG2_NEW);
+            const float aSaveSX = g->mScaleX;
+            const float aSaveSY = g->mScaleY;
+            if (aIsRedEyeCard) {
+                g->mScaleX = aSaveSX * 0.5f;
+                g->mScaleY = aSaveSY * 0.5f;
+            }
+            if (theSeedType2 == SeedType::SEED_ZOMBIE_BOSS) {
+                // 僵王卡面统一由 DrawSeedPacket 绘制；这里跳过，避免大贴图残影
+            } else if (theSeedType2 == SeedType::SEED_ZOMBIE_GARG2_NEW) {
+                lawnApp->mReanimatorCache->DrawCachedZombieEnsure(g, thePosX, thePosY, theZombieType);
+            } else if (theZombieType < ZombieType::NUM_CACHED_ZOMBIE_TYPES) {
                 lawnApp->mReanimatorCache->DrawCachedZombie(g, thePosX, thePosY, theZombieType);
             } else {
                 lawnApp->mReanimatorCache->DrawCachedExtendedZombie(g, thePosX, thePosY, theZombieType);
+            }
+            if (aIsRedEyeCard) {
+                g->mScaleX = aSaveSX;
+                g->mScaleY = aSaveSY;
             }
         }
         //        return;
@@ -1559,7 +1591,9 @@ void Plant::DrawSeedType(Sexy::Graphics *g, SeedType theSeedType, SeedType theIm
                 v32 = v31 - 1;
             TodDrawImageCelScaledF(g, aImage, v25 + thePosX, v24 + thePosY, v32, v29, g->mScaleX, g->mScaleY);
         } else {
-            if (theSeedType < NUM_SEED_TYPES) {
+            if (theSeedType >= SEED_MELONPULT + 1 && theSeedType < NUM_SEED_TYPES) {
+                lawnApp->mReanimatorCache->DrawCachedExtendedPlant(g, v25 + thePosX, v24 + thePosY, theSeedType2, theDrawVariation);
+            } else if (theSeedType < NUM_SEED_TYPES) {
                 lawnApp->mReanimatorCache->DrawCachedPlant(g, v25 + thePosX, v24 + thePosY, theSeedType2, theDrawVariation);
             } else if (theSeedType >= SEED_ICEBERG_LETTUCE) {
                 lawnApp->mReanimatorCache->DrawCachedExtendedPlant(g, v25 + thePosX, v24 + thePosY, theSeedType2, theDrawVariation);
@@ -1783,6 +1817,17 @@ void Plant::DoSpecial_Origin() {
 }
 
 void Plant::CobCannonFire(int theTargetX, int theTargetY) {
+    if (IsRemoteClient()) {
+        LOG_INFO("[COB] client send fire col={} row={} x={} y={}", mPlantCol, mRow, theTargetX, theTargetY);
+        // 客机（植物方）点炮：把请求发给主机，由主机判定并广播开火
+        U16UNI32_Event aRequest{};
+        aRequest.type = EventType::EVENT_CLIENT_BOARD_PLANT_COB_CANNON_FIRE;
+        aRequest.u16_0 = uint16_t((mRow << 8) | (mPlantCol & 0xFF));
+        aRequest.uni32_0.i16x2.i16_1 = int16_t(theTargetX);
+        aRequest.uni32_0.i16x2.i16_2 = int16_t(theTargetY);
+        netplay::PutEvent(aRequest);
+        return;
+    }
     if (IsRemoteClientOrViewer()) {
         return;
     }
@@ -3012,7 +3057,16 @@ static int GetVSCost(SeedType theSeedType) {
         case SeedType::SEED_ZOMBIE_SUPER_NOVA_GARGANTUAR:
             aCost = 250;
             break;
+        case SeedType::SEED_ZOMBIE_BOSS: // 绝地反击：0 脑，但不能手动使用
+            aCost = 0;
+            break;
         case SeedType::SEED_ZOMBIE_GIGA_GARGANTUAR:
+            aCost = 300;
+            break;
+        case SeedType::SEED_COB_NEW: // 150 -> 125
+            aCost = 125;
+            break;
+        case SeedType::SEED_ZOMBIE_DARK_MOON:
             aCost = 300;
             break;
         default:
@@ -3020,7 +3074,8 @@ static int GetVSCost(SeedType theSeedType) {
             break;
     }
 
-    if (gLawnApp->mBoard && gLawnApp->mBoard->StageIsNight() && Plant::IsNocturnal(theSeedType)) {
+    // 毁灭菇：黑夜模式不再 +25，保持 175
+    if (gLawnApp->mBoard && gLawnApp->mBoard->StageIsNight() && Plant::IsNocturnal(theSeedType) && theSeedType != SeedType::SEED_DOOMSHROOM) {
         aCost += 25;
     }
 
@@ -3111,12 +3166,15 @@ static int GetVSRefreshTime(SeedType theSeedType) {
 }
 
 int Plant::GetCost(SeedType theSeedType, SeedType theImitaterType) {
+    if (theSeedType == SeedType::SEED_ZOMBIE_GARG2_NEW) {
+        return 350;
+    }
+    if (theSeedType == SeedType::SEED_ZOMBIE_DANCER_NEW) {
+        return 0;
+    }
     if (gLawnApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_BEGHOULED || gLawnApp->mGameMode == GameMode::GAMEMODE_CHALLENGE_BEGHOULED_TWIST) {
         if (theSeedType == SeedType::SEED_REPEATER) {
             return 1000;
-        } else if (theSeedType == SeedType::SEED_FUMESHROOM) {
-            return 500;
-        } else if (theSeedType == SeedType::SEED_TALLNUT) {
             return 250;
         } else if (theSeedType == SeedType::SEED_BEGHOULED_BUTTON_SHUFFLE) {
             return 100;
@@ -3219,6 +3277,74 @@ int Plant::GetCost(SeedType theSeedType, SeedType theImitaterType) {
 }
 
 int Plant::GetRefreshTime(SeedType theSeedType, SeedType theImitaterType) {
+    if (theSeedType == SeedType::SEED_ZOMBIE_DARK_MOON) {
+        if (gLawnApp != nullptr && gLawnApp->IsVSMode() && gLawnApp->mBoard != nullptr
+            && gLawnApp->mBoard->mChallenge != nullptr
+            && gLawnApp->mBoard->mChallenge->IsMPSuddenDeath() && Challenge::gVSSuddenDeathMode == 1) {
+            return 2000;
+        }
+        return 6000;
+    }
+    if (theSeedType == SeedType::SEED_ZOMBIE_DANCER_NEW) {
+        if (gLawnApp != nullptr && gLawnApp->IsVSMode() && gLawnApp->mBoard != nullptr
+            && gLawnApp->mBoard->mChallenge != nullptr
+            && gLawnApp->mBoard->mChallenge->IsMPSuddenDeath() && Challenge::gVSSuddenDeathMode == 1) {
+            return 1000;
+        }
+        return 3000;
+    }
+    if (theSeedType == SeedType::SEED_ZOMBIE_GARG2_NEW) {
+        if (gLawnApp != nullptr && gLawnApp->IsVSMode() && gLawnApp->mBoard != nullptr
+            && gLawnApp->mBoard->mChallenge != nullptr
+            && gLawnApp->mBoard->mChallenge->IsMPSuddenDeath() && Challenge::gVSSuddenDeathMode == 1) {
+            return 2000;
+        }
+        return 6000;
+    }
+    if (theSeedType == SeedType::SEED_ZOMBIE_BOSS) {
+        // 僵王：常规 60 秒，死斗 30 秒
+        if (gLawnApp != nullptr && gLawnApp->IsVSMode() && gLawnApp->mBoard != nullptr
+            && gLawnApp->mBoard->mChallenge != nullptr
+            && gLawnApp->mBoard->mChallenge->IsMPSuddenDeath() && Challenge::gVSSuddenDeathMode == 1) {
+            return 3000;
+        }
+        return 6000;
+    }
+    if (theSeedType == SeedType::SEED_GATLING_NEW) {
+        // 死斗（突死）模式：30 秒；常规对战：60 秒。单位：厘秒
+        if (gLawnApp != nullptr && gLawnApp->IsVSMode() && gLawnApp->mBoard != nullptr
+            && gLawnApp->mBoard->mChallenge != nullptr
+            && gLawnApp->mBoard->mChallenge->IsMPSuddenDeath() && Challenge::gVSSuddenDeathMode == 1) {
+            return 3000;
+        }
+        return 6000;
+    }
+    if (theSeedType == SeedType::SEED_WINTER_NEW) {
+        if (gLawnApp != nullptr && gLawnApp->IsVSMode() && gLawnApp->mBoard != nullptr
+            && gLawnApp->mBoard->mChallenge != nullptr
+            && gLawnApp->mBoard->mChallenge->IsMPSuddenDeath() && Challenge::gVSSuddenDeathMode == 1) {
+            return 500;
+        }
+        return 1500;
+    }
+    if (theSeedType == SeedType::SEED_COB_NEW) {
+        // 死斗 30 秒，常规 60 秒
+        if (gLawnApp != nullptr && gLawnApp->IsVSMode() && gLawnApp->mBoard != nullptr
+            && gLawnApp->mBoard->mChallenge != nullptr
+            && gLawnApp->mBoard->mChallenge->IsMPSuddenDeath() && Challenge::gVSSuddenDeathMode == 1) {
+            return 3000;
+        }
+        return 6000;
+    }
+    if (theSeedType == SeedType::SEED_TWIN_NEW) {
+        // 死斗 30 秒，常规 60 秒
+        if (gLawnApp != nullptr && gLawnApp->IsVSMode() && gLawnApp->mBoard != nullptr
+            && gLawnApp->mBoard->mChallenge != nullptr
+            && gLawnApp->mBoard->mChallenge->IsMPSuddenDeath() && Challenge::gVSSuddenDeathMode == 1) {
+            return 2000;
+        }
+        return 4500;
+    }
     if (seedPacketFastCoolDown && !IsOnlineServerModeActive() && !gIsReplayMode) {
         return 0;
     }
@@ -3230,7 +3356,7 @@ int Plant::GetRefreshTime(SeedType theSeedType, SeedType theImitaterType) {
         if (gOpeningEncounter && gOpeningEncounter->mType == EncounterType::ENCOUNTER_QUICK_SHUFFLE) {
             return 0;
         }
-        return 3000;
+        return 2000;
     }
 
     if (theSeedType == SeedType::SEED_IMITATER && theImitaterType != SeedType::SEED_NONE) {
@@ -3283,7 +3409,40 @@ bool Plant::IsLobber(SeedType theSeedType) {
         || theSeedType == SeedType::SEED_SPORESHROOM || theSeedType == SeedType::SEED_AKEE;
 }
 
+bool Plant::IsUpgradableTo(SeedType theUpgradedType) {
+    // [MOD] 新卡版机枪射手：只能由双发射手升级
+    if (theUpgradedType == SeedType::SEED_GATLING_NEW) {
+        return mSeedType == SeedType::SEED_REPEATER;
+    }
+    if (theUpgradedType == SeedType::SEED_TWIN_NEW) {
+        return mSeedType == SeedType::SEED_SUNFLOWER;
+    }
+    if (theUpgradedType == SeedType::SEED_WINTER_NEW) {
+        return mSeedType == SeedType::SEED_MELONPULT;
+    }
+    if (theUpgradedType == SeedType::SEED_COB_NEW) {
+        if (mSeedType != SeedType::SEED_KERNELPULT || mBoard == nullptr) {
+            return false;
+        }
+        Plant *aRight = mBoard->GetTopPlantAt(mPlantCol + 1, mRow, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
+        return aRight != nullptr && aRight->mSeedType == SeedType::SEED_KERNELPULT;
+    }
+    return reinterpret_cast<bool (*)(Plant *, SeedType)>(Plant_IsUpgradableToAddr)(this, theUpgradedType);
+}
+
 bool Plant::IsUpgrade(SeedType theSeedType) {
+    if (theSeedType == SeedType::SEED_GATLING_NEW) {
+        return true;
+    }
+    if (theSeedType == SeedType::SEED_TWIN_NEW) {
+        return true;
+    }
+    if (theSeedType == SeedType::SEED_COB_NEW) {
+        return true;
+    }
+    if (theSeedType == SeedType::SEED_WINTER_NEW) {
+        return true;
+    }
     // 修复机枪射手在SeedBank光标移动到shop栏后变为绿卡。
     if (theSeedType == SeedType::SEED_GATLINGPEA) {
         LawnApp *lawnApp = gLawnApp;

@@ -1,3 +1,4 @@
+bool gMakeNextGargRedEye = false;
 /*
  * Copyright (C) 2023-2026  PvZ TV Touch Team
  *
@@ -441,6 +442,98 @@ Projectile *Board::AddProjectile(int theX, int theY, int theRenderOrder, int the
     aProjectile->ProjectileInitialize(theX, theY, theRenderOrder, theRow, theProjectileType);
     mPeaShooterUsed = true;
     return aProjectile;
+}
+
+static void ReplaceAllZombies(Board *theBoard) {
+    if (theBoard == nullptr) {
+        return;
+    }
+    static const ZombieType kPool[] = {
+        ZOMBIE_POLEVAULTER, ZOMBIE_PAIL, ZOMBIE_FLAG, ZOMBIE_DOOR, ZOMBIE_FOOTBALL,
+        ZOMBIE_DANCER, ZOMBIE_ZAMBONI, ZOMBIE_JACK_IN_THE_BOX, ZOMBIE_DIGGER,
+        ZOMBIE_POGO, ZOMBIE_LADDER, ZOMBIE_CATAPULT, ZOMBIE_GARGANTUAR, ZOMBIE_BALLOON,
+        ZOMBIE_JALAPENO_HEAD, ZOMBIE_SQUASH_HEAD, ZOMBIE_TALLNUT_HEAD, ZOMBIE_GIGA_FOOTBALL,
+        ZOMBIE_JACKSON, ZOMBIE_SUNDAY_EDITION, ZOMBIE_EXPLORER,
+        ZOMBIE_ZOMBLOB, ZOMBIE_GIGA_GARGANTUAR, ZOMBIE_DOGWALKER, ZOMBIE_TELEPORTATION,
+        ZOMBIE_CROSSING_GUARD, ZOMBIE_SCIENTIST, ZOMBIE_SKELETON, ZOMBIE_PIGEON_FEEDER,
+        ZOMBIE_GATLING_HEAD, ZOMBIE_GARG3};
+    const int aPoolSize = int(sizeof(kPool) / sizeof(kPool[0]));
+
+    Zombie *aTargets[256];
+    float aPosX[256];
+    int aRow[256];
+    int aCount = 0;
+    for (Zombie *aZombie = nullptr; theBoard->mZombies.IterateNext(aZombie) && aCount < 256;) {
+        if (aZombie == nullptr || aZombie->mDead || aZombie->IsDeadOrDying() || aZombie->mZombieType == ZombieType::ZOMBIE_BOSS || aZombie->mZombieType == ZombieType::ZOMBIE_PIGEON) {
+            continue; // 僵王和鸽子不参与变身
+        }
+        aTargets[aCount] = aZombie;
+        aPosX[aCount] = aZombie->mPosX;
+        aRow[aCount] = aZombie->mRow;
+        ++aCount;
+    }
+    for (int i = 0; i < aCount; ++i) {
+        if (aTargets[i] != nullptr) {
+            theBoard->mApp->AddTodParticle(aPosX[i] + 30.0f, aTargets[i]->mPosY + 40.0f, aTargets[i]->mRenderOrder + 1, ParticleEffect::PARTICLE_IMITATER_MORPH);
+        }
+    }
+    for (int i = 0; i < aCount; ++i) {
+        if (aTargets[i] != nullptr && !aTargets[i]->mDead) {
+            aTargets[i]->DieNoLoot();
+        }
+    }
+
+    for (int i = 0; i < aCount; ++i) {
+        ZombieType aNewType = kPool[RandRangeInt(0, aPoolSize - 1)];
+        Zombie *aNew = nullptr;
+        if (aNewType == ZombieType::ZOMBIE_DOGWALKER) {
+            // 只出狗主人，不生成狗（也不会有牵引线）
+            aNew = old_Board_AddZombieInRow(theBoard, aNewType, aRow[i], 0, false);
+        } else {
+            aNew = theBoard->AddZombieInRow_Origin(aNewType, aRow[i], 0, false);
+        }
+        if (aNew == nullptr) {
+            continue;
+        }
+        aNew->mPosX = aPosX[i];
+        aNew->mX = int(aPosX[i]);
+        aNew->mPosY = aNew->GetPosYBasedOnRow(aRow[i]);
+        LOG_INFO("[DARKMOON] spawn type={} row={} x={}", int(aNewType), aRow[i], int(aPosX[i]));
+        if (aNewType == ZombieType::ZOMBIE_DIGGER) {
+            // 直接置为“被磁力菇吸走镐子、出土后无镐行走”的状态
+            aNew->mZombiePhase = ZombiePhase::PHASE_DIGGER_WALKING_WITHOUT_AXE;
+            aNew->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
+            aNew->mAltitude = 0.0f;
+            aNew->mHasObject = false;
+            aNew->PlayZombieReanim("anim_walk", ReanimLoopType::REANIM_LOOP, 0, 24.0f);
+        }
+        // 同步给客机（AddZombieInRow_Origin 不会自动同步）
+        if (IsRemoteServer()) {
+            aNew->SyncZombieAdd(false);
+        }
+        if (aNewType == ZombieType::ZOMBIE_DIGGER && gDarkMoonDiggerCount < 64) {
+            gDarkMoonDiggerId[gDarkMoonDiggerCount++] = int(theBoard->ZombieGetID(aNew));
+            gDarkMoonDiggerFix = 30;
+        }
+
+    }
+}
+
+void CastDarkMoon(Board *theBoard) {
+    if (theBoard == nullptr) {
+        return;
+    }
+    if (gDarkMoonPhase != 0) {
+        return;
+    }
+    LOG_INFO("[DARKMOON] start phase isClient={}", IsRemoteClient());
+    if (gDarkMoonSoundId >= 0) {
+        theBoard->mApp->PlaySample(gDarkMoonSoundId);
+    }
+    gDarkMoonOldBackground = int(theBoard->mBackground);
+    gDarkMoonStartTick = Sexy::GetTickCount();
+    gDarkMoonElapsed = 0;
+    gDarkMoonPhase = 1;
 }
 
 void Board::SyncCobCannonSelection(int thePlayerIndex) {
@@ -1268,6 +1361,19 @@ int Board::CountPlantByType(SeedType theSeedType) {
 }
 
 Plant *Board::AddPlant(int theGridX, int theGridY, SeedType theSeedType, SeedType theImitaterType, int thePlayerIndex, bool theIsDoEffect) {
+    // [MOD] GATLING_NEW_TO_REAL
+    if (theSeedType == SeedType::SEED_GATLING_NEW) {
+        theSeedType = SeedType::SEED_GATLINGPEA;
+    }
+    if (theSeedType == SeedType::SEED_TWIN_NEW) {
+        theSeedType = SeedType::SEED_TWINSUNFLOWER;
+    }
+    if (theSeedType == SeedType::SEED_COB_NEW) {
+        theSeedType = SeedType::SEED_COBCANNON;
+    }
+    if (theSeedType == SeedType::SEED_WINTER_NEW) {
+        theSeedType = SeedType::SEED_WINTERMELON;
+    }
     Plant *aPlant = AddPlant_Origin(theGridX, theGridY, theSeedType, theImitaterType, thePlayerIndex, theIsDoEffect);
 
     if (IsRemoteClientOrViewer())
@@ -2110,47 +2216,26 @@ void Board::DrawFog(Sexy::Graphics *g) {
 }
 
 Zombie *Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromWave, bool theIsRustle) {
-
-    //    if (theZombieType == ZOMBIE_BOBSLED && (IsRemoteClient() || IsRemoteServer())) {
-    //
-    //        // 不允许客户端通过AddZombieInRow来添加雪橇小队僵尸
-    //        if (IsRemoteClient())
-    //            return nullptr;
-    //
-    //
-    //        bool theUnkBool = Sexy::Rand(5) == 0;
-    //        Zombie *bobsledZombies[4];
-    //        bobsledZombies[0] = mZombies.DataArrayAlloc();
-    //        bobsledZombies[0]->ZombieInitialize(theRow, theZombieType, theUnkBool, nullptr, theFromWave, true);
-    //
-    //        for (int i = 1; i < 4; ++i) {
-    //            bobsledZombies[i] = mZombies.DataArrayAlloc();
-    //            bobsledZombies[i]->ZombieInitialize(theRow, theZombieType, theUnkBool, bobsledZombies[0], theFromWave, true);
-    //        }
-    //
-    //
-    //        if (IsRemoteServer()) {
-    //
-    //            U8x2U16x4UNI32x8_Event event{};
-    //            event.type = EventType::EVENT_SERVER_BOARD_ZOMBIE_BOBSELD_ADD;
-    //            event.u8x2_0[0] = uint8_t(theRow);
-    //            event.u8x2_0[1] = int8_t(theFromWave);
-    //
-    //            for (int i = 0; i < 4; ++i) {
-    //                event.u16x4_0[i] = mZombies.DataArrayGetID(bobsledZombies[i]);
-    //                event.uni32x4_0[i].f32 = bobsledZombies[i]->mVelX;
-    //                event.uni32x4_1[i].f32 = bobsledZombies[i]->mPosX;
-    //            }
-    //            netplay::PutEvent(event);
-    //        }
-    //        return bobsledZombies[0];
-    //    }
-
-
-    if (IsRemoteClientOrViewer() && mApp->mGameScene != SCENE_LEVEL_INTRO)
+    // [MOD] 红眼卡：按关卡方式出场，但不能提前 return（否则跳过 SyncZombieAdd）
+    if (theZombieType == ZombieType::ZOMBIE_REDEYE_GARGANTUAR) {
+        theRow = 0;
+        theFromWave = 0;
+        theIsRustle = true;
+    }
+    // [MOD] 僵王卡：按关卡方式出场
+    if (theZombieType == ZombieType::ZOMBIE_BOSS) {
+        theRow = 0;
+        theFromWave = 0;
+        theIsRustle = true;
+    }
+    if (IsRemoteClientOrViewer() && mApp->mGameScene != SCENE_LEVEL_INTRO) {
         return nullptr;
+    }
 
     Zombie *aZombie = AddZombieInRow_Origin(theZombieType, theRow, theFromWave, theIsRustle);
+    if (aZombie == nullptr) {
+        return nullptr;
+    }
 
     if (mApp->mGameScene == SCENE_PLAYING) {
         if (IsRemoteServer()) {
@@ -2168,56 +2253,10 @@ Zombie *Board::AddZombieInRow(ZombieType theZombieType, int theRow, int theFromW
                     netplay::PutEvent(event);
                 } else {
                     // theFromWave == -5代表是放僵尸的蹦极，在屋顶模式专属。
-                    // 此处我们直接不处理，由专门的EVENT_SERVER_BOARD_ZOMBIE_BUNGEE_DROP_ZOMBIE事件处理
-                }
-            } else if (theZombieType == ZombieType::ZOMBIE_BOBSLED) {
-                U8x2U16x4UNI32x8_Event event{};
-                event.type = EventType::EVENT_SERVER_BOARD_ZOMBIE_BOBSELD_ADD;
-                event.u8x2_0[0] = uint8_t(theRow);
-                event.u8x2_0[1] = int8_t(theFromWave);
-                event.u16x4_0[0] = mZombies.DataArrayGetID(aZombie);
-                event.uni32x4_0[0].f32 = aZombie->mVelX;
-                event.uni32x4_1[0].f32 = aZombie->mPosX;
-
-                for (int i = 0; i < 3; ++i) {
-                    Zombie *aFollowerZombie = mZombies.DataArrayGet(aZombie->mFollowerZombieID[i]);
-                    event.u16x4_0[i + 1] = aZombie->mFollowerZombieID[i];
-                    event.uni32x4_0[i + 1].f32 = aFollowerZombie->mVelX;
-                    event.uni32x4_1[i + 1].f32 = aFollowerZombie->mPosX;
-                }
-                netplay::PutEvent(event);
-            } else if (theZombieType == ZombieType::ZOMBIE_DOGWALKER) {
-                Zombie *aZombieDog = mZombies.DataArrayGet(aZombie->mRelatedZombieID);
-                if (aZombieDog != nullptr) {
-                    U8x2U16x4UNI32x8_Event event{};
-                    event.type = EventType::EVENT_SERVER_BOARD_ZOMBIE_DOGWALKER_ADD;
-                    event.u8x2_0[0] = uint8_t(theRow);
-                    event.u8x2_0[1] = int8_t(theFromWave);
-                    event.u16x4_0[0] = uint16_t(mZombies.DataArrayGetID(aZombie));
-                    event.u16x4_0[1] = uint16_t(mZombies.DataArrayGetID(aZombieDog));
-                    event.u16x4_0[2] = uint16_t(theIsRustle);
-                    event.uni32x4_0[0].f32 = aZombie->mVelX;
-                    event.uni32x4_0[1].f32 = aZombieDog->mVelX;
-                    event.uni32x4_1[0].f32 = aZombie->mPosX;
-                    event.uni32x4_1[1].f32 = aZombieDog->mPosX;
-                    netplay::PutEvent(event);
+                    // 此处我们直接不处理，由专门的 EVENT_SERVER_BOARD_ZOMBIE_BUNGEE_DROP_ZOMBIE 事件处理
                 }
             } else {
-                U8x4U16UNI32x2_Event event{};
-                event.type = EventType::EVENT_SERVER_BOARD_ZOMBIE_ADD;
-                event.u8x4_0[0] = uint8_t(theZombieType);
-                event.u8x4_0[1] = uint8_t(theRow);
-                event.u8x4_0[2] = int8_t(theFromWave);
-                // 标志位：bit 0 为 theIsRustle，bit 1 为非水路普僵的 mBloated。
-                event.u8x4_0[3] = uint8_t(theIsRustle);
-                if (theZombieType == ZombieType::ZOMBIE_NORMAL && !aZombie->mInPool) {
-                    event.u8x4_0[3] |= uint8_t(aZombie->mBloated) << 1;
-                }
-
-                event.u16_0 = uint16_t(mZombies.DataArrayGetID(aZombie));
-                event.uni32x2_0[0].f32 = aZombie->mVelX;
-                event.uni32x2_0[1].f32 = aZombie->mPosX;
-                netplay::PutEvent(event);
+                aZombie->SyncZombieAdd(theIsRustle);
             }
             // 僵尸放置数量
             netplay::MetricsRecordZombieUsed(int(theZombieType));
@@ -2246,6 +2285,24 @@ Zombie *Board::AddZombieInRow_Origin(ZombieType theZombieType, int theRow, int t
             aZombie->mRelatedZombieID = ZombieGetID(aZombieDog);
         }
     }
+    if (theZombieType == ZombieType::ZOMBIE_BOSS) {
+        // 僵王出场：切 BGM + 入场动画（主机和客机都经过这里）
+        if (mApp->mMusic != nullptr) {
+            mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC);
+            if (mApp->mMusic->mCurMusicTune != MusicTune::MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC) {
+                mApp->mMusic->PlayMusic(MusicTune::MUSIC_TUNE_FINAL_BOSS_BRAINIAC_MANIAC, 0, -1);
+            }
+            if (mApp->mPlayerInfo != nullptr) {
+                mApp->mMusic->mMusicInterface->SetVolume(mApp->mPlayerInfo->mMusicVolume / 0.8f);
+            }
+        }
+        aZombie->mZombiePhase = ZombiePhase::PHASE_BOSS_ENTER;
+        aZombie->PlayZombieReanim("anim_enter", ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD, 0, 12.0f);
+        ShakeBoard(1, 4);
+        gLastStandBossID = int(ZombieGetID(aZombie));
+        gLastStandBossCountdown = 600;
+    }
+
     return aZombie;
 }
 
@@ -2332,6 +2389,52 @@ void Board::processClientEvent(const BaseEvent *event) {
             aApp->RequestCoopRestart();
             return;
         }
+        case EVENT_CLIENT_BOARD_DARK_MOON: {
+            if (IsRemoteServer()) {
+                SeedBank *aBank = nullptr;
+                for (int i = 0; i < 2; ++i) {
+                    if (mSeedBank[i] != nullptr && mSeedBank[i]->mIsZombie) {
+                        aBank = mSeedBank[i];
+                        break;
+                    }
+                }
+                if (aBank != nullptr) {
+                    for (int i = 0; i < aBank->mNumPackets; ++i) {
+                        SeedPacket &aPacket = aBank->mSeedPackets[i];
+                        if (aPacket.mPacketType != SeedType::SEED_ZOMBIE_DARK_MOON || !aPacket.CanPickUp()) {
+                            continue;
+                        }
+                        int aCost = GetCurrentPlantCost(aPacket.mPacketType, SeedType::SEED_NONE);
+                        if (TakeDeathMoney(aCost)) {
+                            aPacket.Deactivate();
+                            aPacket.WasPlanted(1);
+                            CastDarkMoon(this);
+                            BaseEvent aEvent = {EventType::EVENT_SERVER_BOARD_DARK_MOON};
+                            netplay::PutEvent(aEvent);
+                        }
+                        break;
+                    }
+                }
+            }
+        } break;
+        case EVENT_CLIENT_BOARD_PLANT_COB_CANNON_FIRE: {
+            const auto *aRequest = static_cast<const U16UNI32_Event *>(event);
+            // 找到“客机”的控制器（mGamepadIndex==1），不按玩家序号假设
+            GamepadControls *aGuestControls = (mGamepadControls[0] != nullptr && mGamepadControls[0]->mGamepadIndex == 1) ? mGamepadControls[0] : mGamepadControls[1];
+            // 只允许植物方客机开炮
+            const int aDbgCol = aRequest->u16_0 & 0xFF;
+            const int aDbgRow = (aRequest->u16_0 >> 8) & 0xFF;
+            LOG_INFO("[COB] server recv guestZombie={} col={} row={}", aGuestControls != nullptr ? int(aGuestControls->mIsZombie) : -1, aDbgCol, aDbgRow);
+            if (aGuestControls != nullptr && !aGuestControls->mIsZombie) {
+                const int aCol = aRequest->u16_0 & 0xFF;
+                const int aRow = (aRequest->u16_0 >> 8) & 0xFF;
+                Plant *aPlant = GetTopPlantAt(aCol, aRow, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
+                LOG_INFO("[COB] plant={} seed={} state={}", aPlant != nullptr ? 1 : 0, aPlant != nullptr ? int(aPlant->mSeedType) : -1, aPlant != nullptr ? int(aPlant->mState) : -1);
+                if (aPlant != nullptr && aPlant->mSeedType == SeedType::SEED_COBCANNON && aPlant->mState == PlantState::STATE_COBCANNON_READY) {
+                    aPlant->CobCannonFire(aRequest->uni32_0.i16x2.i16_1, aRequest->uni32_0.i16x2.i16_2);
+                }
+            }
+        } break;
         case EVENT_CLIENT_BOARD_GAMEOVER_EXIT: {
             LawnApp *aApp = mApp;
             aApp->RequestGameOverExit();
@@ -2378,6 +2481,10 @@ void Board::processClientEvent(const BaseEvent *event) {
 void Board::processServerEvent(const BaseEvent *event) {
     LOG_DEBUG("TYPE:{}", (int)event->type);
     switch (event->type) {
+        case EVENT_SERVER_BOARD_DARK_MOON: {
+            LOG_INFO("[DARKMOON] client recv event");
+            CastDarkMoon(this);
+        } break;
         case EVENT_LOCAL_BOARD_ACTION:
             vsai::ExecuteReplayAction(this, *static_cast<const vsai::VSLocalActionReplayEvent *>(event));
             break;
@@ -2963,63 +3070,41 @@ void Board::processServerEvent(const BaseEvent *event) {
             }
         } break;
         case EVENT_SERVER_BOARD_ZOMBIE_ADD: {
-            auto *eventZombieAdd = static_cast<const U8x4U16UNI32x2_Event *>(event);
+            const auto *eventZombieAdd = static_cast<const U8x4U16UNI32x2_U16UNI32x2x3_Event *>(event);
             auto aZombieType = ZombieType(eventZombieAdd->u8x4_0[0]);
-            uint8_t aRow = eventZombieAdd->u8x4_0[1];
-            auto aFromWave = int8_t(eventZombieAdd->u8x4_0[2]);
-            const bool aIsRustle = (eventZombieAdd->u8x4_0[3] & 1) != 0;
-            if (aZombieType == ZombieType::ZOMBIE_BACKUP_DANCER) // 移除主机生成时向客机同步传递的舞伴
-                return;
-            Zombie *aZombie = AddZombieInRow_Origin(aZombieType, aRow, aFromWave, aIsRustle);
-            serverZombieIDMap[eventZombieAdd->u16_0] = uint16_t(mZombies.DataArrayGetID(aZombie));
-            float aVelX = eventZombieAdd->uni32x2_0[0].f32;
-            aZombie->ApplySyncedSpeed(aVelX, short(aZombie->mAnimTicksPerFrame));
-            aZombie->mPosX = eventZombieAdd->uni32x2_0[1].f32;
-            if (aZombie->mZombieType == ZombieType::ZOMBIE_NORMAL && !aZombie->mInPool) {
-                aZombie->mBloated = (eventZombieAdd->u8x4_0[3] & 2) != 0;
+            int aRow = eventZombieAdd->u8x4_0[1];
+            int aFromWave = int8_t(eventZombieAdd->u8x4_0[2]);
+            bool aIsRustle = (eventZombieAdd->u8x4_0[3] & 1) != 0;
+            Zombie *aZombie = nullptr;
+            if (aZombieType == ZombieType::ZOMBIE_DOGWALKER && gDarkMoonPhase != 0) {
+                aZombie = old_Board_AddZombieInRow(this, aZombieType, aRow, aFromWave, aIsRustle);
+            } else {
+                aZombie = AddZombieInRow_Origin(aZombieType, aRow, aFromWave, aIsRustle);
             }
-        } break;
-        case EVENT_SERVER_BOARD_ZOMBIE_BOBSELD_ADD: {
-            auto *eventZombieBobseldAdd = static_cast<const U8x2U16x4UNI32x8_Event *>(event);
-            uint8_t aRow = eventZombieBobseldAdd->u8x2_0[0];
-            auto aFromWave = int8_t(eventZombieBobseldAdd->u8x2_0[1]);
-            Zombie *aZombie = AddZombieInRow_Origin(ZOMBIE_BOBSLED, aRow, aFromWave, true);
-            serverZombieIDMap[eventZombieBobseldAdd->u16x4_0[0]] = uint16_t(mZombies.DataArrayGetID(aZombie));
-            aZombie->ApplySyncedSpeed(eventZombieBobseldAdd->uni32x4_0[0].f32, short(aZombie->mAnimTicksPerFrame));
-            aZombie->mPosX = eventZombieBobseldAdd->uni32x4_1[0].f32;
-            for (int i = 0; i < 3; ++i) {
-                Zombie *aFollowerZombie = mZombies.DataArrayGet(aZombie->mFollowerZombieID[i]);
-                serverZombieIDMap[eventZombieBobseldAdd->u16x4_0[i + 1]] = uint16_t(aZombie->mFollowerZombieID[i]);
-                aFollowerZombie->ApplySyncedSpeed(eventZombieBobseldAdd->uni32x4_0[i + 1].f32, short(aFollowerZombie->mAnimTicksPerFrame));
-                aFollowerZombie->mPosX = eventZombieBobseldAdd->uni32x4_1[i + 1].f32;
-            }
-        } break;
-        case EVENT_SERVER_BOARD_ZOMBIE_DOGWALKER_ADD: {
-            auto *eventDogWalkerAdd = static_cast<const U8x2U16x4UNI32x8_Event *>(event);
-            const int aRow = eventDogWalkerAdd->u8x2_0[0];
-            const int aFromWave = int8_t(eventDogWalkerAdd->u8x2_0[1]);
-            const bool aIsRustle = eventDogWalkerAdd->u16x4_0[2] != 0;
-
-            Zombie *aZombie = AddZombieInRow_Origin(ZombieType::ZOMBIE_DOGWALKER, aRow, aFromWave, aIsRustle);
             if (aZombie == nullptr) {
                 break;
             }
-
-            Zombie *aZombieDog = mZombies.DataArrayGet(aZombie->mRelatedZombieID);
-            if (aZombieDog == nullptr) {
-                break;
+            if (aZombieType == ZombieType::ZOMBIE_DIGGER && gDarkMoonPhase != 0) {
+                aZombie->mZombiePhase = ZombiePhase::PHASE_DIGGER_WALKING_WITHOUT_AXE;
+                aZombie->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
+                aZombie->mAltitude = 0.0f;
+                aZombie->mHasObject = false;
+                aZombie->PlayZombieReanim("anim_walk", ReanimLoopType::REANIM_LOOP, 0, 24.0f);
             }
-
-            serverZombieIDMap[eventDogWalkerAdd->u16x4_0[0]] = uint16_t(mZombies.DataArrayGetID(aZombie));
-            serverZombieIDMap[eventDogWalkerAdd->u16x4_0[1]] = uint16_t(mZombies.DataArrayGetID(aZombieDog));
-
-            aZombie->ApplySyncedSpeed(eventDogWalkerAdd->uni32x4_0[0].f32, short(aZombie->mAnimTicksPerFrame));
-            aZombieDog->ApplySyncedSpeed(eventDogWalkerAdd->uni32x4_0[1].f32, short(aZombieDog->mAnimTicksPerFrame));
-
-            aZombie->mPosX = eventDogWalkerAdd->uni32x4_1[0].f32;
-            aZombieDog->mPosX = eventDogWalkerAdd->uni32x4_1[1].f32;
-            aZombie->mX = int(aZombie->mPosX);
-            aZombieDog->mX = int(aZombieDog->mPosX);
+            Zombie *aZombies[4];
+            int aCount = aZombie->GetSpawnGroup(aZombies);
+            for (int i = 0; i < aCount; ++i) {
+                Zombie *aSpawned = aZombies[i];
+                uint16_t aServerID = i == 0 ? eventZombieAdd->u16_0 : eventZombieAdd->data[i - 1].u16_0;
+                const auto *aState = i == 0 ? eventZombieAdd->uni32x2_0 : eventZombieAdd->data[i - 1].uni32x2_0;
+                serverZombieIDMap[aServerID] = uint16_t(ZombieGetID(aSpawned));
+                aSpawned->ApplySyncedSpeed(aState[0].f32, short(aSpawned->mAnimTicksPerFrame));
+                aSpawned->mPosX = aState[1].f32;
+                aSpawned->mX = int(aSpawned->mPosX);
+            }
+            if (aZombieType == ZombieType::ZOMBIE_NORMAL && !aZombie->mInPool) {
+                aZombie->mBloated = (eventZombieAdd->u8x4_0[3] & 2) != 0;
+            }
         } break;
         case EVENT_SERVER_BOARD_ZOMBIE_BUNGEE_SET_STEAL_GRID: {
             auto *eventZombieBungeeAdd = static_cast<const U16UNI32UNI32_Event *>(event);
@@ -3119,44 +3204,25 @@ void Board::processServerEvent(const BaseEvent *event) {
             }
         } break;
         case EVENT_SERVER_BOARD_ZOMBIE_SUMMON_BACKUP_DANCERS: {
-            auto *eventSummonBackupDancers = static_cast<const U16x5UNI32x5_Event *>(event);
-            uint16_t serverZombieID = eventSummonBackupDancers->u16_0;
+            const auto *eventSummonBackupDancers = static_cast<const U16x3UNI32x2_Event *>(event);
             uint16_t clientZombieID = 0;
-            if (homura::FindInMap(serverZombieIDMap, serverZombieID, clientZombieID)) {
+            uint16_t backupClientID = 0;
+            if (homura::FindInMap(serverZombieIDMap, eventSummonBackupDancers->u16_0, clientZombieID) && homura::FindInMap(serverZombieIDMap, eventSummonBackupDancers->u16_1, backupClientID)) {
                 Zombie *aZombie = mZombies.DataArrayGet(clientZombieID);
                 aZombie->mPosX = eventSummonBackupDancers->uni32_0.f32;
-                aZombie->SummonBackupDancers_Origin();
-
-                for (int i = 0; i < NUM_BACKUP_DANCERS; ++i) {
-                    Zombie *backupZombie = ZombieTryToGet(aZombie->mFollowerZombieID[i]);
-                    if (backupZombie) {
-                        serverZombieIDMap[uint16_t(eventSummonBackupDancers->u16x4_0[i])] = uint16_t(aZombie->mFollowerZombieID[i]);
-                        float aVelX = eventSummonBackupDancers->uni32x4_0[i].f32;
-                        backupZombie->ApplySyncedSpeed(aVelX, short(aZombie->mAnimTicksPerFrame));
-                    }
-                }
+                Zombie *aBackupZombie = mZombies.DataArrayGet(backupClientID);
+                aZombie->mFollowerZombieID[eventSummonBackupDancers->u16_2] = ZombieGetID(aBackupZombie);
+                aBackupZombie->PlaceSummonedDancer(aZombie, int(eventSummonBackupDancers->uni32_1.f32));
             }
         } break;
         case EVENT_SERVER_BOARD_ZOMBIE_RAISE_DEAD: {
-            auto *eventRaiseDead = static_cast<const U16UNI32U8_U16U8x3UNI32x18_Event *>(event);
-            uint16_t serverZombieID = eventRaiseDead->u16_0;
+            const auto *eventRaiseDead = static_cast<const U16U16UNI32_Event *>(event);
             uint16_t clientZombieID = 0;
-            if (homura::FindInMap(serverZombieIDMap, serverZombieID, clientZombieID)) {
+            uint16_t revivedClientID = 0;
+            if (homura::FindInMap(serverZombieIDMap, eventRaiseDead->u16_0, clientZombieID) && homura::FindInMap(serverZombieIDMap, eventRaiseDead->u16_1, revivedClientID)) {
                 Zombie *aZombie = mZombies.DataArrayGet(clientZombieID);
                 aZombie->mPosX = eventRaiseDead->uni32_0.f32;
-
-                int count = std::min<int>(18, eventRaiseDead->u8_0);
-                for (int i = 0; i < count; ++i) {
-                    const auto &aRevived = eventRaiseDead->data[i];
-                    ZombieID revivedClientID = aZombie->RaiseDeadZombie(ZombieType(aRevived.u8x3_0[0]), aRevived.u8x3_0[1], aRevived.u8x3_0[2]);
-                    if (revivedClientID != ZombieID::ZOMBIEID_NULL) {
-                        serverZombieIDMap[aRevived.u16_0] = uint16_t(revivedClientID);
-                        Zombie *revivedZombie = ZombieTryToGet(revivedClientID);
-                        if (revivedZombie) {
-                            revivedZombie->ApplySyncedSpeed(aRevived.uni32_0.f32, short(revivedZombie->mAnimTicksPerFrame));
-                        }
-                    }
-                }
+                mZombies.DataArrayGet(revivedClientID)->ApplyRevive(aZombie->mMindControlled);
             }
         } break;
         case EVENT_SERVER_BOARD_ZOMBIE_PICK_SPEED: {
@@ -3482,6 +3548,13 @@ void Board::processServerEvent(const BaseEvent *event) {
                     aPile->RestoreSkeleton(aZombie);
                 }
             }
+        } break;
+        case EVENT_SERVER_BOARD_BOSS_LAST_STAND_PROGRESS: {
+            const auto *aProgress = static_cast<const U16x3UNI32x2_Event *>(event);
+            gVSBossZombieKills = aProgress->u16_0;
+            gVSBossTargetLoss = aProgress->u16_1;
+            gVSBossSummoned = aProgress->u16_2 != 0;
+            gVSBossZombieDamage = aProgress->uni32_0.i32;
         } break;
         case EVENT_SERVER_BOARD_ZOMBIE_PIGEON_SUMMON: {
             const auto *aSummon = static_cast<const U16x3UNI32x2_Event *>(event);
@@ -4126,13 +4199,62 @@ void Board::Update() {
     if (netplay::IsSynchronizingSaveGame()) {
         return;
     }
-    isMainMenu = false;
-
-    if (!mPaused && mApp->mGameScene == SCENE_PLAYING) {
-        for (int &aCooldown : mButterGloveCooldownCounter) {
-            if (aCooldown > 0) {
-                --aCooldown;
+    if (gDarkMoonDiggerFix > 0) {
+        --gDarkMoonDiggerFix;
+        for (int i = 0; i < gDarkMoonDiggerCount; ++i) {
+            Zombie *aDigger = mZombies.DataArrayGet(gDarkMoonDiggerId[i]);
+            if (aDigger != nullptr && !aDigger->mDead && aDigger->mZombieType == ZombieType::ZOMBIE_DIGGER) {
+                aDigger->mZombiePhase = ZombiePhase::PHASE_DIGGER_WALKING_WITHOUT_AXE;
+                aDigger->mZombieHeight = ZombieHeight::HEIGHT_ZOMBIE_NORMAL;
+                aDigger->mAltitude = 0.0f;
+                aDigger->mHasObject = false;
             }
+        }
+        if (gDarkMoonDiggerFix == 0) {
+            gDarkMoonDiggerCount = 0;
+        }
+    }
+
+    if (gDarkMoonPhase != 0) {
+        const unsigned int aNow = Sexy::GetTickCount();
+        gDarkMoonElapsed = aNow - gDarkMoonStartTick;
+        int aNewPhase;
+        if (gDarkMoonElapsed < 1200) {
+            aNewPhase = 1; // 0~1.5s 渐暗
+        } else if (gDarkMoonElapsed < 5200) {
+            aNewPhase = 2; // 1.5~5.5s 夜晚等待
+        } else if (gDarkMoonElapsed < 6200) {
+            aNewPhase = 3; // 5.5~6.5s 夜晚最后一秒
+        } else if (gDarkMoonElapsed < 7400) {
+            aNewPhase = 4; // 6.5~8s 渐白
+        } else {
+            aNewPhase = 0; // 8s 切回白天并直接去掉白幕
+        }
+        if (aNewPhase != gDarkMoonPhase) {
+            if (aNewPhase == 2) {
+                if (mBackground == BackgroundType::BACKGROUND_1_DAY) {
+                    mBackground = BackgroundType::BACKGROUND_2_NIGHT;
+                    LoadBackgroundImages();
+                }
+            } else if (aNewPhase == 3) {
+                if (!IsRemoteClientOrViewer()) {
+                    ReplaceAllZombies(this);
+                } else {
+                    for (Zombie *aZombie = nullptr; mZombies.IterateNext(aZombie);) {
+                        if (aZombie == nullptr || aZombie->mDead || aZombie->IsDeadOrDying()) {
+                            continue;
+                        }
+                        mApp->AddTodParticle(aZombie->mPosX + 30.0f, aZombie->mPosY + 40.0f, aZombie->mRenderOrder + 1, ParticleEffect::PARTICLE_IMITATER_MORPH);
+                    }
+                }
+            } else if (aNewPhase == 0) {
+                if (gDarkMoonOldBackground >= 0) {
+                    mBackground = BackgroundType(gDarkMoonOldBackground);
+                    LoadBackgroundImages();
+                    gDarkMoonOldBackground = -1;
+                }
+            }
+            gDarkMoonPhase = aNewPhase;
         }
     }
 
@@ -4742,6 +4864,11 @@ void Board::DrawShovel(Sexy::Graphics *g) {
 
 void Board::Draw(Sexy::Graphics *g) {
     old_Board_Draw(this, g);
+
+    (void)g;
+
+
+
 
     if (mApp->IsVSMode() || mApp->IsCoopMode()) {
         Color aColor = Color(0, 205, 0, 255);
@@ -5373,7 +5500,7 @@ void Board::MouseDownWithPlant(int x, int y, int theClickCount, int thePlayerInd
             aPumpkinPlant->Die();
         }
     }
-    if (aPlantingSeedType == SeedType::SEED_COBCANNON) {
+    if (aPlantingSeedType == SeedType::SEED_COBCANNON || aPlantingSeedType == SeedType::SEED_COB_NEW) {
         Plant *aRightPlant = GetTopPlantAt(aGridX + 1, aGridY, PlantPriority::TOPPLANT_ONLY_NORMAL_POSITION);
         if (aRightPlant != nullptr) {
             aRightPlant->Die();
@@ -5673,6 +5800,18 @@ void Board::MouseDown(int x, int y, int theClickCount) {
     }
 }
 void Board::__MouseDown(int x, int y, int theClickCount) {
+    // [MOD] COB_FIRE_MOD: 玉米炮两击发射（第一击选中，第二击发射）
+    static Plant *sCobPlant = nullptr;
+    if (sCobPlant != nullptr) {
+        Plant *aSel = sCobPlant;
+        const bool aStillOk = (!aSel->mDead && aSel->mSeedType == SeedType::SEED_COBCANNON
+                               && aSel->mState == PlantState::STATE_COBCANNON_READY);
+        sCobPlant = nullptr;
+        if (aStillOk) {
+            aSel->CobCannonFire(x, y);
+            return;
+        }
+    }
     if (HandleCoopToolTouch(mGamepadControls[0]->mGamepadIndex == 0 ? 0 : 1, x, y, CoopToolTouch::Down)) {
         gPlayerIndex = TouchPlayerIndex::TOUCHPLAYER_NONE;
         gTouchState = TouchState::TOUCHSTATE_NONE;
@@ -6018,7 +6157,18 @@ void Board::__MouseDown(int x, int y, int theClickCount) {
             return;
         auto *plant = (Plant *)hitResult.mObject;
         bool isValidCobCannon = plant->mSeedType == SeedType::SEED_COBCANNON && plant->mState == PlantState::STATE_COBCANNON_READY;
+        if (plant->mSeedType == SeedType::SEED_COBCANNON) {
+        }
         if (isValidCobCannon) {
+            // 对战模式：玉米炮只允许植物方使用（房主/客机都一样，僵尸方不能点火）
+            if (mApp->IsVSMode()) {
+                // 用“本机控制器”判断（房主设备 mGamepadIndex==0，客机设备==1）
+                GamepadControls *aLocalControls = (mGamepadControls[0] != nullptr && mGamepadControls[0]->mGamepadIndex == 0) ? mGamepadControls[0] : mGamepadControls[1];
+                if (aLocalControls != nullptr && aLocalControls->mIsZombie) {
+                    return;
+                }
+            }
+            sCobPlant = plant;
             if (gPlayerIndex == TouchPlayerIndex::TOUCHPLAYER_PLAYER1) {
                 if (aGameState == BaseGamepadControls::MOVEMENT_STATE_PLANT_CURSOR) {
                     mGamepadControls[0]->mGamepadState = BaseGamepadControls::MOVEMENT_STATE_NORMAL;
@@ -7489,9 +7639,26 @@ void Board::DrawBackdrop(Sexy::Graphics *g) {
     // 实现泳池动态效果、实现对战结盟分界线
     old_Board_DrawBackdrop(this, g);
 
-    // if (mBackground == BackgroundType::BACKGROUND_3_POOL || mBackground == BackgroundType::BACKGROUND_4_FOG) {
-    // PoolEffect_PoolEffectDraw(this->mApp->mPoolEffect, g, Board_StageIsNight(this));
-    // }
+    if (gDarkMoonPhase >= 1 && gDarkMoonPhase <= 4) {
+        int aAlpha = 0;
+        if (gDarkMoonPhase == 1) {
+            aAlpha = int(gDarkMoonElapsed) * 200 / 1200;
+        } else if (gDarkMoonPhase == 4) {
+            aAlpha = int(gDarkMoonElapsed - 6200) * 70 / 1200;
+        }
+        if (aAlpha < 0) aAlpha = 0;
+        if (gDarkMoonPhase == 1 && aAlpha > 200) aAlpha = 200;
+        if (gDarkMoonPhase == 4 && aAlpha > 70) aAlpha = 70;
+        if (aAlpha > 0) {
+            if (gDarkMoonPhase >= 4) {
+                g->SetColor(Color(255, 255, 255, aAlpha));
+            } else {
+                g->SetColor(Color(0, 0, 15, aAlpha));
+            }
+            g->FillRect(Rect(-240, -60, 1280, 720));
+            g->SetColor(Color(255, 255, 255, 255));
+        }
+    }
 
     GameMode mGameMode = mApp->mGameMode;
     if (mGameMode == GameMode::GAMEMODE_MP_VS) {
@@ -8003,7 +8170,7 @@ void Board::FixReanimErrorAfterLoad() {
                     mBodyReanim->SetImageOverride("Zombie_gargantuar_outerleg_foot", Sexy::IMAGE_REANIM_ZOMBIE_GARGANTUAR_FOOT2);
                     mBodyReanim->SetImageOverride("Zombie_gargantuar_outerarm_lower", Sexy::IMAGE_REANIM_ZOMBIE_GARGANTUAR_OUTERARM_LOWER2);
                     mBodyReanim->SetImageOverride("anim_head1",
-                                                  zombieType == ZombieType::ZOMBIE_REDEYE_GARGANTUAR ? Sexy::IMAGE_REANIM_ZOMBIE_GARGANTUAR_HEAD2_REDEYE : Sexy::IMAGE_REANIM_ZOMBIE_GARGANTUAR_HEAD2);
+                                                  (zombieType == ZombieType::ZOMBIE_REDEYE_GARGANTUAR) ? Sexy::IMAGE_REANIM_ZOMBIE_GARGANTUAR_HEAD2_REDEYE : Sexy::IMAGE_REANIM_ZOMBIE_GARGANTUAR_HEAD2);
                     break;
                 default:
                     break;

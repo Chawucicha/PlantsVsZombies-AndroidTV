@@ -50,8 +50,8 @@ class Reanimation;
 
 class ReanimatorCache {
 public:
-    static inline Sexy::MemoryImage *msExtendedPlantImages[EXTENDED_NUM_SEED_TYPES];
-    static inline Sexy::MemoryImage *msExtendedZombieImages[EXTENDED_NUM_ZOMBIE_TYPES - NUM_CACHED_ZOMBIE_TYPES];
+    static inline Sexy::MemoryImage *msExtendedPlantImages[EXTENDED_NUM_SEED_TYPES + 9];
+    static inline Sexy::MemoryImage *msExtendedZombieImages[EXTENDED_NUM_ZOMBIE_TYPES - NUM_CACHED_ZOMBIE_TYPES + 8];
 
     ImageVariationList mImageVariationList;
     Sexy::MemoryImage *mPlantImages[SeedType::NUM_SEED_TYPES];             // 4 ~ 57
@@ -80,6 +80,14 @@ public:
     void DrawCachedPlant(Sexy::Graphics *g, float thePosX, float thePosY, SeedType theSeedType, DrawVariation theDrawVariation);
     void DrawCachedExtendedPlant(Sexy::Graphics *g, float thePosX, float thePosY, SeedType theSeedType, DrawVariation theDrawVariation);
     void DrawCachedZombie(Sexy::Graphics *g, float thePosX, float thePosY, ZombieType theZombieType);
+    void DrawCachedRedEyeCard(Sexy::Graphics *g, float thePosX, float thePosY);
+    void DrawCachedBossZombie(Sexy::Graphics *g, float thePosX, float thePosY);
+    void DrawCachedZombieEnsure(Sexy::Graphics *g, float thePosX, float thePosY, ZombieType theZombieType);
+    void DrawRedEyeCardArt(Sexy::Graphics *g, float thePosX, float thePosY);
+    void DrawGarg2CardArt(Sexy::Graphics *g, float thePosX, float thePosY);
+    void DrawBoss3CardArt(Sexy::Graphics *g, float thePosX, float thePosY);
+    void DrawAirCardArt(Sexy::Graphics *g, float thePosX, float thePosY);
+    void DrawDancerCardArt(Sexy::Graphics *g, float thePosX, float thePosY);
     void DrawCachedExtendedZombie(Sexy::Graphics *g, float thePosX, float thePosY, ZombieType theZombieType);
     Sexy::MemoryImage *MakeBlankMemoryImage(int theWidth, int theHeight);
 };

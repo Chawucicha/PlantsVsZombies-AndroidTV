@@ -99,6 +99,7 @@ public:
 public:
     static constexpr uint8_t kCursorMoveOnlyEventFlag = 0x01;
     static constexpr uint8_t kCursorPageOneEventFlag = 0x02;
+    static constexpr uint8_t kCursorPageTwoEventFlag = 0x20;   // 注意：不能用 0x04，和 kBanTimeoutSkipEventFlag 冲突
     static constexpr uint8_t kBanTimeoutSkipEventFlag = 0x04;
     static constexpr uint8_t kCoopPlayerTwoEventFlag = 0x08;
     static constexpr uint8_t kCoopRemoveSeedEventFlag = 0x10;
@@ -150,6 +151,7 @@ public:
     int mButtonSlotState;                    // 965
     NewLawnButton *mPageButton = nullptr;
     int mPageIndex = 0;
+    unsigned int mLocalPageLockTick = 0;   // 本地刚翻过页，短时间内忽略远端页号
     int mNumBanPackets = 2;
     int mSeedsInBanned = 0;
     BannedSeed mBannedSeed[EXTENDED_NUM_SEEDS_IN_CHOOSER]{};
@@ -224,6 +226,8 @@ public:
     SeedType GetPlantSeedType(int theSeedIndex) const;
     int GetSeedStorageCount() const;
     int GetCurrentPageSeedCount() const;
+    int GetPageStartFor(int thePage) const;   // 指定页的起始存储下标
+    int GetPageCountFor(int thePage) const;   // 指定页的卡数量
     int GetPageSeedStorageIndex(int theSeedIndex) const;
     int GetSeedPacketIndex(int theSeedIndex) const;
     void OnPlayerPickedSeed(int thePlayerIndex);

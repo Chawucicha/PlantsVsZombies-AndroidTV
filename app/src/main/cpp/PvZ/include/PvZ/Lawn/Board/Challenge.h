@@ -266,6 +266,31 @@ inline bool requestJumpSurvivalStage;
 inline bool stopSpawning;            // 暂停刷怪
 inline int gVSAddUnderPlantsCounter; // 对战自动种植睡莲、花盆的间隔
 inline bool gFreeForFristShuffle[2]; // 刷牌模式首次刷新免费
+inline int gVSBossZombieKills;        // 绝地反击：僵尸方已死亡数量
+inline int gVSBossZombieDamage;       // 绝地反击：僵尸方累计受到的伤害
+inline int gVSBossTargetLoss;         // 绝地反击：僵尸方已损失靶子数
+inline bool gVSBossSummoned;          // 本局是否已自动召唤僵王
+inline int gLastStandBossID = -1;     // 刚召唤的僵王 ID（用于下一帧播入场）
+inline int gLastStandBossCountdown;   // 入场动画倒计时（帧）
+
+inline int gDarkMoonFxFrames;         // 邪月当空：阶段剩余帧
+inline int gDarkMoonPhase = 0;        // 0=关 1=渐入黑夜 2=黑夜 3=渐出黑夜
+inline int gDarkMoonTransformFx = 0;  // 变身灰雾特效剩余帧
+inline int gDarkMoonTransformCount = 0;
+inline float gDarkMoonTransformX[256];
+inline float gDarkMoonTransformY[256];
+inline int gDarkMoonOldBackground = -1; // 邪月当空：施放前的背景类型
+inline int gDarkMoonSoundId = -1;      // 邪月当空：启动时加载的音效 id
+inline int gDarkMoonDiggerId[64];      // 邪月当空：需要保持无镐状态的矿工
+inline int gDarkMoonDiggerCount = 0;
+inline int gDarkMoonDiggerFix = 0;
+inline unsigned int gDarkMoonStartTick = 0;  // 邪月当空：开始时间（毫秒）
+inline unsigned int gDarkMoonElapsed = 0;    // 邪月当空：已过去毫秒
+
+class Board;
+void TrySummonLastStandBoss(Board *theBoard);
+void CastDarkMoon(Board *theBoard);
+void SyncBossLastStandProgress(Board *theBoard);
 
 
 inline void (*old_Challenge_Update)(Challenge *a);

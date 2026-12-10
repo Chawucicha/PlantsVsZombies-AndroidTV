@@ -391,6 +391,8 @@ void LawnApp::LoadAddonImages() {
 
 // 此处写明具体每个音频对应哪个文件.
 void LawnApp::LoadAddonSounds() {
+    gDarkMoonSoundId = GetSoundByFileName("addonFiles/sounds/dark_moon");
+    LOG_INFO("[DARKMOON] startup sound id={}", gDarkMoonSoundId);
     addonSounds.achievement = GetSoundByFileName("addonFiles/sounds/achievement");
     addonSounds.thriller = GetSoundByFileName("addonFiles/sounds/thriller");
     addonSounds.allstardbl = GetSoundByFileName("addonFiles/sounds/allstardbl");
@@ -1198,6 +1200,7 @@ void LawnApp::_destructor() {
     delete addonFonts.PICO;
     delete addonFonts.JN_BOBO_HEI20;
     delete addonFonts.JN_BOBO_HEI24;
+    delete addonFonts.JN_BOBO_HEI32;
     delete addonFonts.JN_BOBO_HEI36;
     delete addonFonts.TIEJILI_SC;
 
@@ -1353,6 +1356,7 @@ void LawnApp::LoadingThreadProc() {
     addonFonts.PICO = new FreeTypeFont(this, "addonFiles/data/Pico.ttf", 16, false, false, false);
     addonFonts.JN_BOBO_HEI20 = new FreeTypeFont(this, "addonFiles/data/JNBoBoHei.ttf", 20, false, false, false);
     addonFonts.JN_BOBO_HEI24 = new FreeTypeFont(this, "addonFiles/data/JNBoBoHei.ttf", 24, false, false, false);
+    addonFonts.JN_BOBO_HEI32 = new FreeTypeFont(this, "addonFiles/data/JNBoBoHei.ttf", 32, false, false, false);
     addonFonts.JN_BOBO_HEI36 = new FreeTypeFont(this, "addonFiles/data/JNBoBoHei.ttf", 36, false, false, false);
     addonFonts.TIEJILI_SC = new FreeTypeFont(this, "addonFiles/data/TiejiliSC.ttf", 16, false, false, false);
 

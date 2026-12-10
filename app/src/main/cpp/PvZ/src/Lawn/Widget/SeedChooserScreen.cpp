@@ -113,6 +113,29 @@ SeedType GetZombieFirstPageLastSeedType(const SeedChooserScreen *screen) {
     return IsExtendedSeedsModeEnabled(screen) ? SeedType::SEED_ZOMBIE_BALLOON : SeedType::SEED_ZOMBIE_GARGANTUAR;
 }
 
+// 僵尸选卡第三页：放最后 4 张新增卡
+int GetZombieThirdPageSeedCount(const SeedChooserScreen *screen) {
+    const int aFirst = GetZombieFirstPageSeedCount(screen);
+    int aThird = screen->GetSeedStorageCount() - aFirst;
+    if (aThird > 4) aThird = 4;
+    if (aThird < 0) aThird = 0;
+    return aThird;
+}
+
+int GetZombieSecondPageSeedCount(const SeedChooserScreen *screen) {
+    const int aFirst = GetZombieFirstPageSeedCount(screen);
+    int aSecond = screen->GetSeedStorageCount() - aFirst - GetZombieThirdPageSeedCount(screen);
+    return aSecond < 0 ? 0 : aSecond;
+}
+
+int GetZombiePageStart(const SeedChooserScreen *screen, int thePage) {
+    if (thePage <= 0) return 0;
+    const int aFirst = GetZombieFirstPageSeedCount(screen);
+    if (thePage == 1) return aFirst;
+    return aFirst + GetZombieSecondPageSeedCount(screen);
+}
+
+
 void NormalizeLocalPoint(SeedChooserScreen *screen, int &x, int &y) {
     // Some platforms/reporting paths send global coordinates; normalize to widget-local.
     if (x < 0 || x >= screen->mWidth || y < 0 || y >= screen->mHeight) {
@@ -1669,7 +1692,12 @@ void SeedChooserScreen::_constructor(bool theIsZombieChooser) {
         aChosenSeed.mImitaterType = SeedType::SEED_NONE;
         aChosenSeed.mCrazyDavePicked = false;
     }
-    GetChosenSeed(SeedType::SEED_IMITATER).mSeedState = ChosenSeedState::SEED_PACKET_HIDDEN;
+    if (!mIsZombieChooser) {
+        // 僵尸选卡没有模仿者；SEED_IMITATER(48) 在僵尸卡池里是第 49 张（僵王）的存储位，不能隐藏
+        if (!mIsZombieChooser) {
+        GetChosenSeed(SeedType::SEED_IMITATER).mSeedState = ChosenSeedState::SEED_PACKET_HIDDEN;
+    }
+    }
 
     if (mBoard->mCutScene->IsSurvivalRepick()) {
         for (int packetIndex = 0; packetIndex < mSeedBank1->mNumPackets; ++packetIndex) {
@@ -2124,7 +2152,7 @@ void SeedChooserScreen::HandleTimedDraftTimeout() {
     const SeedType seedType = mIsZombieChooser ? GetZombieSeedType(seedIndex) : GetPlantSeedType(seedIndex);
     chosenSeed.mSeedType = seedType;
 
-    const uint8_t cursorFlags = pageIndex == 1 ? kCursorPageOneEventFlag : 0;
+    const uint8_t cursorFlags = pageIndex == 1 ? kCursorPageOneEventFlag : (pageIndex == 2 ? kCursorPageTwoEventFlag : 0);
     U8x3_Event event = {{EventType::EVENT_SERVER_SEEDCHOOSER_SELECT_SEED}, {uint8_t(seedType), uint8_t(mIsZombieChooser), cursorFlags}};
     netplay::PutEvent(event);
     ClickedSeedInChooser_Orgin(chosenSeed, mPlayerIndex);
@@ -2500,6 +2528,11 @@ void SeedChooserScreen::PickRandomSeeds() {
 }
 
 bool SeedChooserScreen::SeedNotAllowedToPick(SeedType theSeedType) {
+    // [MOD] 紫卡（40..48）在 VS 选卡里允许选择
+    if (mApp != nullptr && mApp->IsVSMode() && !mIsZombieChooser
+        && int(theSeedType) >= int(SeedType::SEED_MELONPULT) + 1 && int(theSeedType) < int(SeedType::NUM_SEEDS_IN_CHOOSER)) {
+        return false;
+    }
     // 解除更多对战场地中的某些植物不能选取的问题，如泳池对战不能选荷叶，屋顶对战不能选花盆
     if (mApp->IsVSMode()) {
         if (theSeedType == mBannedSeed[theSeedType].mSeedType) {
@@ -2554,6 +2587,9 @@ unsigned int SeedChooserScreen::SeedNotRecommendedToPick(SeedType theSeedType) {
 }
 
 bool SeedChooserScreen::HasPacket(SeedType theSeedType, bool theIsZombie) {
+    if (!mIsZombieChooser && theSeedType >= SEED_MELONPULT + 1 && theSeedType < NUM_SEEDS_IN_CHOOSER) {
+        return true;
+    }
     if (mPageIndex == 1 && theSeedType >= SEED_ICEBERG_LETTUCE && theSeedType < EXTENDED_NUM_SEEDS_IN_CHOOSER) {
         return true;
     }
@@ -2568,8 +2604,13 @@ bool SeedChooserScreen::HasPacket(SeedType theSeedType, bool theIsZombie) {
 
 SeedType SeedChooserScreen::GetZombieSeedType(int theSeedIndex) {
     int aSeedType = theSeedIndex + SEED_ZOMBIE_GRAVESTONE;
-    // 解锁更多对战僵尸
-    return aSeedType < EXTENDED_NUM_ZOMBIE_SEEDS_IN_CHOOSER ? SeedType(aSeedType) : SEED_NONE;
+    if (aSeedType < int(EXTENDED_NUM_ZOMBIE_SEEDS_IN_CHOOSER)) {
+        return SeedType(aSeedType);
+    }
+    const int aExtra = aSeedType - int(EXTENDED_NUM_ZOMBIE_SEEDS_IN_CHOOSER);
+    if (aExtra == 0) return SeedType::SEED_ZOMBIE_DANCER_NEW;
+    if (aExtra == 1) return SeedType::SEED_ZOMBIE_GARG2_NEW;
+    return SEED_NONE;
 }
 
 bool SeedChooserScreen::PickedPlantType(SeedType theSeedType) {
@@ -2614,11 +2655,13 @@ int SeedChooserScreen::GetSeedStorageCount() const {
 
 int SeedChooserScreen::GetCurrentPageSeedCount() const {
     if (mIsZombieChooser) {
-        const int zombieFirstPageSeedCount = GetZombieFirstPageSeedCount(this);
         if (mPageIndex == 0) {
-            return zombieFirstPageSeedCount;
+            return GetZombieFirstPageSeedCount(this);
         }
-        return GetSeedStorageCount() - zombieFirstPageSeedCount;
+        if (mPageIndex == 1) {
+            return GetZombieSecondPageSeedCount(this);
+        }
+        return GetZombieThirdPageSeedCount(this);
     }
 
     if (mPageIndex == 0) {
@@ -2629,7 +2672,36 @@ int SeedChooserScreen::GetCurrentPageSeedCount() const {
         return NUM_SEEDS_IN_CHOOSER;
     }
 
+    if (mApp->IsVSMode()) {
+        const int aPurplePageCount = 4; // 自定义紫卡数量
+        if (IsExtendedSeedsModeEnabled(this)) {
+            return aPurplePageCount + EXTENDED_NUM_SEED_TYPES;
+        }
+        return aPurplePageCount;
+    }
+
     return IsExtendedSeedsModeEnabled(this) ? EXTENDED_NUM_SEED_TYPES : 0;
+}
+
+int SeedChooserScreen::GetPageStartFor(int thePage) const {
+    if (thePage <= 0) {
+        return 0;
+    }
+    const int aFirst = GetZombieFirstPageSeedCount(this);
+    if (thePage == 1) {
+        return aFirst;
+    }
+    return aFirst + GetZombieSecondPageSeedCount(this);
+}
+
+int SeedChooserScreen::GetPageCountFor(int thePage) const {
+    if (thePage <= 0) {
+        return GetZombieFirstPageSeedCount(this);
+    }
+    if (thePage == 1) {
+        return GetZombieSecondPageSeedCount(this);
+    }
+    return GetZombieThirdPageSeedCount(this);
 }
 
 int SeedChooserScreen::GetPageSeedStorageIndex(int theSeedIndex) const {
@@ -2642,7 +2714,15 @@ int SeedChooserScreen::GetPageSeedStorageIndex(int theSeedIndex) const {
     }
 
     if (mIsZombieChooser) {
-        return GetZombieFirstPageSeedCount(this) + theSeedIndex;
+        return GetZombiePageStart(this, mPageIndex) + theSeedIndex;
+    }
+
+    if (mApp->IsVSMode()) {
+        const int aExtendedCount = IsExtendedSeedsModeEnabled(this) ? EXTENDED_NUM_SEED_TYPES : 0;
+        if (theSeedIndex < aExtendedCount) {
+            return NUM_SEEDS_IN_CHOOSER + theSeedIndex;
+        }
+        return (SEED_MELONPULT + 1); // TEST: 固定机枪射手
     }
 
     return NUM_SEEDS_IN_CHOOSER + theSeedIndex;
@@ -2779,6 +2859,9 @@ void SeedChooserScreen::ProcessCoopClientEvent(const BaseEvent *event) {
 
     if (event->type == EventType::EVENT_CLIENT_SEEDCHOOSER_BUTTON_DEPRESS) {
         const auto &buttonEvent = *static_cast<const U8U8_Event *>(event);
+        if (buttonEvent.u8_0 == SeedChooserScreen_Page) {
+            return; // 翻页请求由 VSSetupMenu 的联机流程统一处理
+        }
         if (buttonEvent.u8_0 == SeedChooserScreen_BackToModeSelect && buttonEvent.u8_1 == 0) {
             mBackToModeSelectRequested = true;
         }
@@ -2819,6 +2902,7 @@ void SeedChooserScreen::ProcessCoopServerEvent(const BaseEvent *event) {
 }
 
 void SeedChooserScreen::ClickedSeedInChooser(ChosenSeed &theChosenSeed, int thePlayerIndex) {
+    LOG_INFO("[SEL] click seed={} page={} zombie={} client={} storage={}", int(theChosenSeed.mSeedType), mPageIndex, mIsZombieChooser ? 1 : 0, IsRemoteClient() ? 1 : 0, GetSeedStorageCount());
     int selectedIndex = GetChosenSeedIndex(theChosenSeed);
     if (mApp->IsVSMode() && thePlayerIndex >= 0 && thePlayerIndex <= 1) {
         int cursorX = (thePlayerIndex == 0) ? mCursorPositionX1 : mCursorPositionX2;
@@ -2871,7 +2955,7 @@ void SeedChooserScreen::ClickedSeedInChooser(ChosenSeed &theChosenSeed, int theP
     }
 
     if (mApp->IsVSMode()) {
-        const uint8_t cursorFlags = (mPageIndex == 1) ? kCursorPageOneEventFlag : 0;
+        const uint8_t cursorFlags = (mPageIndex == 1) ? kCursorPageOneEventFlag : ((mPageIndex == 2) ? kCursorPageTwoEventFlag : 0);
         if (IsRemoteClient()) {
             // 客户端始终上报点击事件：即使选卡失败，也用于同步光标位置。
             U8x3_Event event = {{mBanningPhase ? EventType::EVENT_CLIENT_SEEDCHOOSER_BAN_SEED : EventType::EVENT_CLIENT_SEEDCHOOSER_SELECT_SEED},
@@ -3736,7 +3820,7 @@ void SeedChooserScreen::GameButtonDown(GamepadButton theButton, int thePlayerInd
                     int y = (aPlayerIndex == 0) ? mCursorPositionY1 : mCursorPositionY2;
                     SeedType aSeedType = SeedHitTest(x, y);
                     if (aSeedType != SeedType::SEED_NONE) {
-                        const uint8_t cursorFlags = kCursorMoveOnlyEventFlag | ((mPageIndex == 1) ? kCursorPageOneEventFlag : 0);
+                        const uint8_t cursorFlags = kCursorMoveOnlyEventFlag | ((mPageIndex == 1) ? kCursorPageOneEventFlag : ((mPageIndex == 2) ? kCursorPageTwoEventFlag : 0));
                         if (IsRemoteClient()) {
                             U8x3_Event event = {{EventType::EVENT_CLIENT_SEEDCHOOSER_SELECT_SEED}, {uint8_t(aSeedType), uint8_t(mIsZombieChooser), cursorFlags}};
                             netplay::PutEvent(event);
@@ -3844,7 +3928,6 @@ void SeedChooserScreen::DrawPacket(
         return; // 绘制SEED_NONE会导致闪退，这里做个安全检查
     }
 
-
     // 修复SeedChooser里的卡片亮度不正确。
     // 已选的卡片grayness为55，不推荐的卡片grayness为115。theColor则固定为{255,255,255,255}。
 
@@ -3907,15 +3990,22 @@ void SeedChooserScreen::ButtonDepress(int theId) {
         }
     }
 
+    // 翻页纯本地：不同步，避免对端页号把本机页冲掉导致第三页卡点不了
+    if (theId == SeedChooserScreen_Page && !mApp->IsVSMode()) {
+        const int aMaxPage = mIsZombieChooser ? 2 : 1;
+        SetPageIndex(mPageIndex >= aMaxPage ? 0 : mPageIndex + 1);
+        return;
+    }
+
     if (mApp->IsVSMode()) {
         if (IsRemoteClient()) {
             U8U8_Event event = {{EventType::EVENT_CLIENT_SEEDCHOOSER_BUTTON_DEPRESS}, uint8_t(theId), uint8_t(mIsZombieChooser)};
             netplay::PutEvent(event);
-            return; // Apply the host acknowledgement once, including page toggles.
+            return; // Apply the host acknowledgement once.
         } else if (IsRemoteServer()) {
             uint8_t flags = uint8_t(mIsZombieChooser);
             if (theId == SeedChooserScreen_Page)
-                flags |= uint8_t(mPageIndex == 0) << 1;
+                flags |= uint8_t(mPageIndex & 3) << 1;   // 翻页前的页号（2 bit）
             U8U8_Event event = {{EventType::EVENT_SERVER_SEEDCHOOSER_BUTTON_DEPRESS}, uint8_t(theId), flags};
             netplay::PutEvent(event);
         }
@@ -3943,7 +4033,8 @@ void SeedChooserScreen::ButtonDepress_Origin(int theId) {
     }
 
     if (theId == SeedChooserScreen_Page) {
-        SetPageIndex(mPageIndex == 0 ? 1 : 0);
+        const int aMaxPage = mIsZombieChooser ? 2 : 1;
+        SetPageIndex(mPageIndex >= aMaxPage ? 0 : mPageIndex + 1);
         return;
     }
 
@@ -4008,11 +4099,11 @@ void SeedChooserScreen::GetSeedPositionInChooser(int theIndex, int &x, int &y) {
         y = mImitaterButton->mY;
         return;
     }
-    if (mPageIndex == 1) {
+    if (mPageIndex != 0) {
         if (mIsZombieChooser) {
-            const int zombieFirstPageSeedCount = GetZombieFirstPageSeedCount(this);
-            if (theIndex >= zombieFirstPageSeedCount && theIndex < GetSeedStorageCount()) {
-                theIndex -= zombieFirstPageSeedCount;
+            const int aPageStart = GetZombiePageStart(this, mPageIndex);
+            if (theIndex >= aPageStart && theIndex < GetSeedStorageCount()) {
+                theIndex -= aPageStart;
             }
         } else {
             if (theIndex >= NUM_SEEDS_IN_CHOOSER && theIndex < GetSeedStorageCount()) {
@@ -4115,6 +4206,12 @@ void SeedChooserScreen::ShowToolTip(int thePlayerIndex) {
             } else if (aSeedType == SEED_ZOMBIE_MOUND) {
                 aToolTip->SetTitle(TodStringTranslate("[ZOMBIE_MOUND]"));
                 aToolTip->SetLabel(TodStringTranslate("[ZOMBIE_MOUND_DESCRIPTION]"));
+            } else if (aSeedType == SEED_ZOMBIE_DARK_MOON) {
+                aToolTip->SetTitle("邪月当空");
+                aToolTip->SetLabel("法术：将场上所有僵尸随机替换为 75 脑光以上的僵尸，场地暂时变成黑夜。");
+            } else if (aSeedType == SEED_ZOMBIE_BOSS) {
+                aToolTip->SetTitle("绝地反击");
+                aToolTip->SetLabel("僵尸方死亡 40 只僵尸或累计受到 15000 伤害，并且被打掉 1 个靶子后，自动召唤僵王博士（只召唤一次）。这张卡不能手动使用。");
             } else {
                 ZombieType aZombieType = Challenge::IZombieSeedTypeToZombieType(aSeedType);
                 if (aZombieType == ZombieType(-1)) {
@@ -4130,8 +4227,8 @@ void SeedChooserScreen::ShowToolTip(int thePlayerIndex) {
             GetSeedPositionInChooser(seedPacketIndex, aSeedX, aSeedY);
 
             int pageSeedIndex = seedPacketIndex;
-            if (mPageIndex == 1) {
-                pageSeedIndex -= mIsZombieChooser ? GetZombieFirstPageSeedCount(this) : NUM_SEEDS_IN_CHOOSER;
+            if (mPageIndex != 0) {
+                pageSeedIndex -= mIsZombieChooser ? GetZombiePageStart(this, mPageIndex) : NUM_SEEDS_IN_CHOOSER;
             }
 
             int toolTipX = mX + 14;
@@ -4235,12 +4332,13 @@ void SeedChooserScreen::MouseMove(int x, int y) {
     }
 
     if (mIsZombieChooser) {
-        if ((mPageIndex == 0 && aSeedType > GetZombieFirstPageLastSeedType(this)) || (mPageIndex == 1 && aSeedType >= SeedType::EXTENDED_NUM_ZOMBIE_SEEDS_IN_CHOOSER)) {
-            return;
-        }
-        if (mPageIndex == 1) {
-            aSeedType = SeedType(aSeedType - GetZombieFirstPageSeedCount(this));
-        }
+        const int aPageStart = GetZombiePageStart(this, mPageIndex);
+            const int aPageCount = GetCurrentPageSeedCount();
+            const int aSeedBase = int(SeedType::SEED_ZOMBIE_GRAVESTONE);
+            if (aPageCount <= 0 || int(aSeedType) < aSeedBase + aPageStart || int(aSeedType) >= aSeedBase + aPageStart + aPageCount) {
+                return;
+            }
+            aSeedType = SeedType(int(aSeedType) - aPageStart);
 
         int aZombieSeedIdx = GetZombieIndexBySeedType(aSeedType);
         GetSeedPositionInChooser(aZombieSeedIdx, mCursorPositionX1, mCursorPositionY1);
@@ -4383,12 +4481,13 @@ void SeedChooserScreen::MouseDown(int x, int y, int theClickCount) {
     }
 
     if (mIsZombieChooser) {
-        if ((mPageIndex == 0 && aSeedType > GetZombieFirstPageLastSeedType(this)) || (mPageIndex == 1 && aSeedType >= SeedType::EXTENDED_NUM_ZOMBIE_SEEDS_IN_CHOOSER)) {
-            return;
-        }
-        if (mPageIndex == 1) {
-            aSeedType = SeedType(aSeedType - GetZombieFirstPageSeedCount(this));
-        }
+        const int aPageStart = GetZombiePageStart(this, mPageIndex);
+            const int aPageCount = GetCurrentPageSeedCount();
+            const int aSeedBase = int(SeedType::SEED_ZOMBIE_GRAVESTONE);
+            if (aPageCount <= 0 || int(aSeedType) < aSeedBase + aPageStart || int(aSeedType) >= aSeedBase + aPageStart + aPageCount) {
+                return;
+            }
+            aSeedType = SeedType(int(aSeedType) - aPageStart);
 
         int aZombieSeedIdx = GetZombieIndexBySeedType(aSeedType);
         GetSeedPositionInChooser(aZombieSeedIdx, mCursorPositionX1, mCursorPositionY1);
@@ -4444,12 +4543,13 @@ void SeedChooserScreen::MouseDrag(int x, int y) {
             return;
         }
         if (mIsZombieChooser) {
-            if ((mPageIndex == 0 && aSeedType > GetZombieFirstPageLastSeedType(this)) || (mPageIndex == 1 && aSeedType >= SeedType::EXTENDED_NUM_ZOMBIE_SEEDS_IN_CHOOSER)) {
+            const int aPageStart = GetZombiePageStart(this, mPageIndex);
+            const int aPageCount = GetCurrentPageSeedCount();
+            const int aSeedBase = int(SeedType::SEED_ZOMBIE_GRAVESTONE);
+            if (aPageCount <= 0 || int(aSeedType) < aSeedBase + aPageStart || int(aSeedType) >= aSeedBase + aPageStart + aPageCount) {
                 return;
             }
-            if (mPageIndex == 1) {
-                aSeedType = SeedType(aSeedType - GetZombieFirstPageSeedCount(this));
-            }
+            aSeedType = SeedType(int(aSeedType) - aPageStart);
 
             int aZombieSeedIdx = GetZombieIndexBySeedType(aSeedType);
             GetSeedPositionInChooser(aZombieSeedIdx, mCursorPositionX1, mCursorPositionY1);
@@ -4497,7 +4597,7 @@ void SeedChooserScreen::MouseDrag(int x, int y) {
             }
 
             // u8x3_0[2] flags: bit0 = moveOnly(sync cursor without picking), bit1 = sender page index for zombie chooser
-            const uint8_t cursorFlags = kCursorMoveOnlyEventFlag | ((mPageIndex == 1) ? kCursorPageOneEventFlag : 0);
+            const uint8_t cursorFlags = kCursorMoveOnlyEventFlag | ((mPageIndex == 1) ? kCursorPageOneEventFlag : ((mPageIndex == 2) ? kCursorPageTwoEventFlag : 0));
             if (IsRemoteClient()) {
                 U8x3_Event event = {{EventType::EVENT_CLIENT_SEEDCHOOSER_SELECT_SEED}, {uint8_t(hoverSeedType), uint8_t(mIsZombieChooser), cursorFlags}};
                 netplay::PutEvent(event);
@@ -4539,7 +4639,15 @@ void SeedChooserScreen::MouseUp(int x, int y) {
             break;
         case SeedChooserTouchState::SEEDCHOOSER_TOUCHSTATE_SEED_CHOOSER:
             if (mApp->IsVSMode()) {
+                GamepadControls *aControls = (mPlayerIndex == 0) ? mBoard->mGamepadControls[0] : mBoard->mGamepadControls[1];
+                const int aOldGamepad = (aControls != nullptr) ? aControls->mGamepadIndex : -1;
+                if (aControls != nullptr && aOldGamepad == -1) {
+                    aControls->mGamepadIndex = mPlayerIndex; // [MOD] 触屏选卡：临时补一个手柄索引
+                }
                 GameButtonDown(Sexy::GamepadButton::GAMEPAD_BUTTON_A, mPlayerIndex, 0);
+                if (aControls != nullptr && aOldGamepad == -1) {
+                    aControls->mGamepadIndex = -1;
+                }
             } else if (!mIsZombieChooser && m1PChoosingSeeds && mApp->IsCoopMode()) {
                 GameButtonDown(Sexy::GamepadButton::GAMEPAD_BUTTON_A, 0, 0);
             } else {
@@ -4598,8 +4706,11 @@ int SeedChooserScreen::GetNextSeedInDir(int theNumSeed, SeedDir theMoveDirection
         case SeedDir::SEED_DIR_DOWN: {
             int aMaxRow = mIsZombieChooser ? (IsExtendedSeedsModeEnabled(this) ? 4 : 3) // 拓展僵尸选卡适配键盘选取
                                            : (Has7Rows() ? 5 : 4);
-            if (mPageIndex == 1) {
-                aMaxRow = 1;
+            if (mPageIndex != 0) {
+                aMaxRow = (GetCurrentPageSeedCount() - 1) / 5;
+                if (aMaxRow < 0) {
+                    aMaxRow = 0;
+                }
             }
             if (aRow < aMaxRow) {
                 ++aRow;
@@ -4675,15 +4786,7 @@ void SeedChooserScreen::Draw(Graphics *g) { // Early returns for dialogsif (mApp
             aNumSeeds = 48;
         }
     } else {
-        if (IsExtendedSeedsModeEnabled(this)) {
-            if (mPageIndex == 0) {
-                aNumSeeds = GetZombieFirstPageSeedCount(this);
-            } else if (mPageIndex == 1) {
-                aNumSeeds = EXTENDED_NUM_ZOMBIE_SEEDS_IN_CHOOSER - SEED_ZOMBIE_GRAVESTONE;
-            }
-        } else {
-            aNumSeeds = GetCurrentPageSeedCount();
-        }
+        aNumSeeds = GetCurrentPageSeedCount();
     }
 
     // Draw seed packet shadows (two passes)
@@ -4775,14 +4878,14 @@ void SeedChooserScreen::Draw(Graphics *g) { // Early returns for dialogsif (mApp
             aChosenSeed.mY = aPosY;
         } else {
             if (mIsZombieChooser) {
-                if (mPageIndex == 0 && aDisplaySeedType > GetZombieFirstPageLastSeedType(this)) {
+                const int aPageStart = GetZombiePageStart(this, mPageIndex);
+                const int aPageCount = GetCurrentPageSeedCount();
+                const int aSeedIdx = int(aDisplaySeedType) - int(SeedType::SEED_ZOMBIE_GRAVESTONE);
+                if (aSeedIdx < aPageStart || aSeedIdx >= aPageStart + aPageCount) {
                     continue;
                 }
-                if (mPageIndex == 1) {
-                    if (aDisplaySeedType <= GetZombieFirstPageLastSeedType(this)) {
-                        continue;
-                    }
-                }
+                // 按当前页重新计算网格位置（避免使用初始化时按第一页算出的旧坐标）
+                GetSeedPositionInChooser(aSeedIdx, aPosX, aPosY);
             } else {
                 if (mPageIndex == 0 && aDisplaySeedType >= aNumSeeds) {
                     continue;
@@ -4851,7 +4954,7 @@ void SeedChooserScreen::Draw(Graphics *g) { // Early returns for dialogsif (mApp
         int x = 0;
         int y = 0;
         GetSeedPositionInChooser(thePageSeedIndex, x, y);
-        const int aPageOffset = (mPageIndex == 1) ? (mIsZombieChooser ? GetZombieFirstPageSeedCount(this) : 49) : 0;
+        const int aPageOffset = (mPageIndex == 0) ? 0 : (mIsZombieChooser ? GetZombiePageStart(this, mPageIndex) : 49);
         const int aChosenSeedIndex = thePageSeedIndex + aPageOffset;
         ChosenSeed &aChosenSeed = GetChosenSeed(aChosenSeedIndex);
         const SeedType aDisplaySeedType = mIsZombieChooser ? GetZombieSeedType(aChosenSeedIndex) : GetPlantSeedType(aChosenSeedIndex);
@@ -5039,10 +5142,21 @@ void SeedChooserScreen::DrawTimedDraftCountdown(Graphics *g) {
 }
 
 void SeedChooserScreen::SetPageIndex(int thePageIndex) {
-    mPageIndex = thePageIndex == 0 ? 0 : 1;
-    // 翻至第一页时光标移动回第一张卡，翻至第二页时光标移动至最后一张卡
+    const int aMaxPage = mIsZombieChooser ? 2 : 1;
+    LOG_INFO("[PAGE3] set={} max={} storage={} first={} third={} client={}", thePageIndex, aMaxPage, GetSeedStorageCount(), GetZombieFirstPageSeedCount(this), GetZombieThirdPageSeedCount(this), IsRemoteClient() ? 1 : 0);
+    if (thePageIndex < 0) {
+        thePageIndex = 0;
+    }
+    if (thePageIndex > aMaxPage) {
+        thePageIndex = aMaxPage;
+    }
+    mPageIndex = thePageIndex;
+    // 翻至第一页时光标移动回第一张卡，其它页移动至最后一张卡
     int x = 0, y = 0;
-    int aSeedIndex = (mPageIndex == 1) ? GetCurrentPageSeedCount() - 1 : 0;
+    int aSeedIndex = (mPageIndex == 0) ? 0 : GetCurrentPageSeedCount() - 1;
+    if (aSeedIndex < 0) {
+        aSeedIndex = 0;
+    }
     GetSeedPositionInChooser(aSeedIndex, x, y);
     mCursorPositionX1 = mCursorPositionX2 = x;
     mCursorPositionY1 = mCursorPositionY2 = y;
@@ -5071,6 +5185,15 @@ void SeedChooserScreen::DrawBanIcon(Sexy::Graphics *g) {
         }
         if (theSeedPacketIndex < firstPageSeedCount) {
             return 0;
+        }
+        if (mIsZombieChooser) {
+            if (theSeedPacketIndex >= GetZombiePageStart(this, 2)) {
+                return 2;
+            }
+            if (IsExtendedSeedsModeEnabled(this) && theSeedPacketIndex >= secondPageStorageStart) {
+                return 1;
+            }
+            return -1;
         }
         if (IsExtendedSeedsModeEnabled(this) && theSeedPacketIndex >= secondPageStorageStart) {
             return 1;
@@ -5115,8 +5238,8 @@ void SeedChooserScreen::DrawBanIcon(Sexy::Graphics *g) {
         }
 
         int drawSeedIndex = seedPacketIndex;
-        if (mPageIndex == 1) {
-            drawSeedIndex -= secondPageStorageStart;
+        if (mPageIndex >= 1) {
+            drawSeedIndex -= (mIsZombieChooser ? GetZombiePageStart(this, mPageIndex) : secondPageStorageStart);
         }
 
         int x = 0;
@@ -5203,11 +5326,15 @@ SeedType SeedChooserScreen::SeedHitTest(int x, int y) {
         const SeedType seedType = mIsZombieChooser ? GetZombieSeedType(storageIndex) : GetPlantSeedType(storageIndex);
 
         if (seedType == SeedType::SEED_NONE || !HasPacket(seedType, mIsZombieChooser)) {
+            if (int(seedType) >= 40 && int(seedType) < 49) {
+            }
             continue;
         }
 
         ChosenSeed &aChosenSeed = GetChosenSeed(storageIndex);
         if (aChosenSeed.mSeedState == SEED_PACKET_HIDDEN) {
+            if (int(seedType) >= 40 && int(seedType) < 49) {
+            }
             continue;
         }
 

@@ -19,6 +19,7 @@
 
 #include "PvZ/HookInit.h"
 #include "Homura/HookUtils.h"
+#include "Homura/Logger.h"
 #include "Homura/MemberUtils.h"
 #include "PvZ/Android/IntroVideo.h"
 #include "PvZ/Android/Native/AudioOutput.h"
@@ -71,6 +72,8 @@
 #include "PvZ/TodLib/Effect/Reanimator.h"
 #include "PvZ/TodLib/Effect/TodParticle.h"
 
+
+    
 void InitHookFunction() {
     homura::HookFunc(LawnApp_LawnAppAddr, &LawnApp::_constructor, &old_LawnApp_LawnApp);
     homura::HookFunc(LawnApp__destructorAddr, &LawnApp::_destructor, &old_LawnApp__destructor);
@@ -120,7 +123,8 @@ void InitHookFunction() {
     homura::HookFunc(LawnApp_TryLoadGameAddr, &LawnApp::TryLoadGame, nullptr);
 
 
-    homura::HookFunc(Board_DrawAddr, &Board::Draw, &old_Board_Draw);
+
+homura::HookFunc(Board_DrawAddr, &Board::Draw, &old_Board_Draw);
     homura::HookFunc(Board_MouseDownWithPlantAddr, &Board::MouseDownWithPlant, &old_Board_MouseDownWithPlant);
     homura::HookFunc(Board_UpdateAddr, &Board::Update, &old_Board_Update);
     homura::HookFunc(Board_BoardAddr, &Board::_constructor, nullptr);

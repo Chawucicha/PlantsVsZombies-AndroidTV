@@ -25,6 +25,7 @@
 #include "PvZ/Lawn/Board/SeedBank.h"
 #include "PvZ/Lawn/GamepadControls.h"
 #include "PvZ/Lawn/LawnApp.h"
+#include "PvZ/Lawn/System/ReanimationLawn.h"
 #include "PvZ/Lawn/Widget/VSSetupMenu.h"
 #include "PvZ/Misc.h"
 #include "PvZ/NetPlay.h"
@@ -210,6 +211,47 @@ void SeedPacket::SetPacketType(SeedType theSeedType, SeedType theImitaterType) {
             mRefreshing = false;
             mActive = true;
             break;
+        case SeedType::SEED_ZOMBIE_DANCER_NEW:
+            mRefreshTime = 2000; // 开局冷却 20 秒
+            mRefreshing = true;
+            mActive = false;
+            break;
+        case SeedType::SEED_ZOMBIE_GARG2_NEW:
+            mRefreshTime = 3500; // 开局冷却 35 秒
+            mRefreshing = true;
+            mActive = false;
+            break;
+        case SeedType::SEED_ZOMBIE_DARK_MOON:
+            mRefreshTime = 6000;
+            mRefreshing = true;
+            mActive = false;
+            break;
+        case SeedType::SEED_ZOMBIE_BOSS:
+            // 绝地反击：不参与冷却，始终可被选择
+            mRefreshTime = 0;
+            mRefreshing = false;
+            mActive = true;
+            break;
+        case SeedType::SEED_GATLING_NEW:
+            mRefreshTime = 6000; // 开局冷却 60 秒
+            mRefreshing = true;
+            mActive = false;
+            break;
+        case SeedType::SEED_TWIN_NEW:
+            mRefreshTime = 3000; // 开局冷却 30 秒
+            mRefreshing = true;
+            mActive = false;
+            break;
+        case SeedType::SEED_WINTER_NEW:
+            mRefreshTime = 0;
+            mRefreshing = false;
+            mActive = true;
+            break;
+        case SeedType::SEED_COB_NEW:
+            mRefreshTime = 3000; // 开局冷却 30 秒
+            mRefreshing = true;
+            mActive = false;
+            break;
         case SEED_ZOMBONI:
         case SEED_ZOMBIE_CATAPULT:
             mRefreshTime = 2000; // 35 -> 20
@@ -325,15 +367,16 @@ void DrawSeedPacket(Sexy::Graphics *g,
         g->SetColor(theColor);
         g->SetColorizeImages(true);
     }
+    const bool isShuffleCard = theSeedType == SEED_BEGHOULED_BUTTON_SHUFFLE || theSeedType == SEED_ZOMBIE_BEGHOULED_BUTTON_SHUFFLE;
     int celToDraw = 0;
     if (theSeedType == SeedType::SEED_IMITATER) {
         celToDraw = 0;
+    } else if (isShuffleCard) {
+        celToDraw = 4;
     } else if (Plant::IsUpgrade(realSeedType)) {
         celToDraw = 1;
     } else if (theSeedType == SeedType::SEED_BEGHOULED_BUTTON_CRATER) {
         celToDraw = 3;
-    } else if (theSeedType == SeedType::SEED_BEGHOULED_BUTTON_SHUFFLE || theSeedType == SEED_ZOMBIE_BEGHOULED_BUTTON_SHUFFLE) {
-        celToDraw = 4;
     } else if (theSeedType == SeedType::SEED_SLOT_MACHINE_SUN) {
         celToDraw = 5;
     } else if (theSeedType == SeedType::SEED_SLOT_MACHINE_DIAMOND) {
@@ -354,7 +397,7 @@ void DrawSeedPacket(Sexy::Graphics *g,
             } else {
                 TodDrawImageCelScaledF(g, Sexy::IMAGE_SEEDS, x, y, celToDraw, 0, g->mScaleX, g->mScaleY);
             }
-        } else if (theIsZombieSeed && theSeedType != SEED_ZOMBIE_BEGHOULED_BUTTON_SHUFFLE) {
+        } else if (theIsZombieSeed && !isShuffleCard) {
             float heightOffset = g->mScaleX > 1.2 ? -1.5f : 0.0f;
             TodDrawImageScaledF(g, Sexy::IMAGE_ZOMBIE_SEEDPACKET, x, y + heightOffset, g->mScaleX, g->mScaleY);
             if (theSeedType == SeedType::SEED_ZOMBIE_MOUND) {
@@ -364,7 +407,7 @@ void DrawSeedPacket(Sexy::Graphics *g,
             TodDrawImageCelScaledF(g, Sexy::IMAGE_SEEDS, x, y, celToDraw, 0, g->mScaleX, g->mScaleY);
         }
     }
-    bool isPlant = theSeedType < SeedType::SEED_BEGHOULED_BUTTON_SHUFFLE || theSeedType > SeedType::SEED_ZOMBIQUARIUM_TROPHY;
+    const bool drawSeedModel = theIsPacketSelected && !isShuffleCard && (theSeedType < SEED_BEGHOULED_BUTTON_SHUFFLE || theSeedType > SEED_ZOMBIQUARIUM_TROPHY);
     float offsetY = NAN, offsetX = NAN, theDrawScale = NAN;
     switch (realSeedType) {
         case SeedType::SEED_TALLNUT:
@@ -626,8 +669,49 @@ void DrawSeedPacket(Sexy::Graphics *g,
         v28 = 52.0f;
     }
 
-    if (isPlant && theIsPacketSelected)
+    if (drawSeedModel)
         DrawSeedType(g, x, y, realSeedType, theImitaterType, v28, v29, theDrawScale);
+
+    if (realSeedType == SeedType::SEED_ZOMBIE_DARK_MOON) {
+        static Sexy::Image *sDarkMoonArt = nullptr;
+        static bool sDarkMoonTried = false;
+        if (sDarkMoonArt == nullptr && !sDarkMoonTried) {
+            sDarkMoonTried = true;
+            sDarkMoonArt = gLawnApp->GetImageByFileName("addonFiles/images/dark_moon");
+        }
+        if (sDarkMoonArt != nullptr) {
+            TodDrawImageScaledF(g, sDarkMoonArt, x + 3.0f, y + 6.0f, 0.13f, 0.13f);
+        }
+    }
+    if (realSeedType == SeedType::SEED_ZOMBIE_BOSS) {
+        // [MOD] 绝地反击：卡面画僵王
+        gLawnApp->mReanimatorCache->DrawCachedBossZombie(g, x + 1.0f, y + 4.0f);
+        // [MOD] 绝地反击：击杀 / 累计伤害（主客机同步）
+        auto aDrawCounter = [&](const pvzstl::string &aStr, int aLineY, const Color &aColor, float aScale) {
+            Sexy::Font *aFont = Sexy::FONT_BRIANNETOD12;
+            int aFullWidth = aFont->GetVTable()->StringWidth(aFont, aStr);
+            int aTextX = 25 - int(aFullWidth * aScale) / 2;
+            int aTextY = aLineY + int(aFont->GetVTable()->GetAscent(aFont) * aScale);
+            const float aSaveSX = g->mScaleX;
+            const float aSaveSY = g->mScaleY;
+            g->mScaleX = aSaveSX * aScale;
+            g->mScaleY = aSaveSY * aScale;
+            if (g->mScaleX == 1.0f && g->mScaleY == 1.0f) {
+                TodDrawString(g, aStr, aTextX + x, aTextY + y, aFont, aColor, DrawStringJustification::DS_ALIGN_LEFT);
+            } else {
+                SexyMatrix3 aMatrix{};
+                // 位置用“未缩放”的 g 缩放，只有字形用 aScale，避免第二行被 0.62 乘到贴住第一行
+                TodScaleTransformMatrix(aMatrix, x + g->mTransX + aTextX * aSaveSX, y + g->mTransY + aTextY * aSaveSY - 1.0f, g->mScaleX, g->mScaleY);
+                TodDrawStringMatrix(g, aFont, aMatrix, aStr, aColor);
+            }
+            g->mScaleX = aSaveSX;
+            g->mScaleY = aSaveSY;
+        };
+        int aKills = gVSBossZombieKills > 40 ? 40 : gVSBossZombieKills;
+        int aDamage = gVSBossZombieDamage > 15000 ? 15000 : gVSBossZombieDamage;
+        aDrawCounter(pvzstl::to_string(aKills) + "/40", 4, Color{255, 255, 255, 255}, 1.0f);
+        aDrawCounter(pvzstl::to_string(aDamage) + "/15000", 21, Color{255, 235, 120, 255}, 0.62f);
+    }
 
     if (thePercentDark > 0.0f) {
         float coolDownHeight = thePercentDark * 68.0f + 2.5f;
@@ -646,7 +730,7 @@ void DrawSeedPacket(Sexy::Graphics *g,
                 TodDrawImageCelScaledF(&aPlantG, Sexy::IMAGE_SEEDS, x, y, celToDraw, 0, g->mScaleX, g->mScaleY);
             }
         }
-        if (isPlant && theIsPacketSelected)
+        if (drawSeedModel)
             DrawSeedType(&aPlantG, x, y, theSeedType, theImitaterType, v28, v29, theDrawScale);
     }
     if (theDrawCost) {

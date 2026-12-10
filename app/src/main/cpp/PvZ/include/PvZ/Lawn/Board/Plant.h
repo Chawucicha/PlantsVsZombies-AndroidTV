@@ -261,9 +261,7 @@ public:
     void LaunchStarFruit() {
         reinterpret_cast<void (*)(Plant *)>(Plant_LaunchStarFruitAddr)(this);
     }
-    bool IsUpgradableTo(SeedType theUpgradedType) {
-        return reinterpret_cast<bool (*)(Plant *, SeedType)>(Plant_IsUpgradableToAddr)(this, theUpgradedType);
-    }
+    bool IsUpgradableTo(SeedType theUpgradedType);
     void MagnetShroomAttactItem(Zombie *theZombie);
     MagnetItem *GetFreeMagnetItem() {
         return reinterpret_cast<MagnetItem *(*)(Plant *)>(Plant_GetFreeMagnetItemAddr)(this);

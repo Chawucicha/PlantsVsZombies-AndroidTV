@@ -1225,6 +1225,47 @@ void GamepadControls::OnButtonDown(Sexy::GamepadButton theButton, int thePlayerI
 
     if (mIsZombie) {
 
+        if (aPacketType == SeedType::SEED_ZOMBIE_DARK_MOON) {
+            // 邪月当空：法术卡，点一下直接施放（不需要选格子）
+            if (aSeedPacket->CanPickUp()) {
+                if (IsRemoteClient()) {
+                    BaseEvent aRequest = {EventType::EVENT_CLIENT_BOARD_DARK_MOON};
+                    netplay::PutEvent(aRequest);
+                } else if (mBoard->TakeDeathMoney(aPacketCost)) {
+                    CastDarkMoon(mBoard);
+                    if (IsRemoteServer()) {
+                        BaseEvent aEvent = {EventType::EVENT_SERVER_BOARD_DARK_MOON};
+                        netplay::PutEvent(aEvent);
+                    }
+                } else {
+                    mApp->PlaySample(SOUND_BUZZER);
+                    return;
+                }
+                aSeedPacket->Deactivate();
+                aSeedPacket->WasPlanted(mGamepadIndex);
+                mGamepadState = MOVEMENT_STATE_NORMAL;
+                return;
+            }
+            mApp->PlaySample(SOUND_BUZZER);
+            return;
+        }
+
+        if (aPacketType == SeedType::SEED_ZOMBIE_BOSS) {
+            // [MOD] 绝地反击：只能满足条件后自动触发，不能手动放置
+            bool isClientGamepadControl = mGamepadIndex == 1;
+            if (IsRemoteServer() && isClientGamepadControl) {
+                U8_Event event = {{EventType::EVENT_SERVER_BOARD_PLAY_SOUND}, 1};
+                netplay::PutEvent(event);
+            } else {
+                mApp->PlaySample(SOUND_BUZZER);
+                if (IsRemoteServer()) {
+                    U8U8_Event event = {{EventType::EVENT_SERVER_BOARD_PLAY_SOUND_SR}, 0, uint8_t(SOUND_BUZZER)};
+                    netplay::PutEvent(event);
+                }
+            }
+            return;
+        }
+
         if (!mBoard->CanTakeDeathMoney(aPacketCost) || !aSeedPacket->CanPickUp() || mBoard->CanPlantAt(aGridX, aGridY, aPacketType) != PlantingReason::PLANTING_OK || mBoard->HasLevelAwardDropped()) {
             bool isClientGamepadControl = mGamepadIndex == 1;
             if (IsRemoteServer() && isClientGamepadControl) { // 让对方播放音效
@@ -1306,6 +1347,14 @@ void GamepadControls::OnButtonDown(Sexy::GamepadButton theButton, int thePlayerI
 
         ZombieType aZombieType = Challenge::IZombieSeedTypeToZombieType(aPacketType);
         if (aZombieType != ZombieType::ZOMBIE_INVALID && mBoard->TakeDeathMoney(aPacketCost)) {
+            if (aZombieType == ZombieType::ZOMBIE_BOSS) {
+                // [MOD] 僵王卡：直接按关卡方式登场
+                mBoard->AddZombieInRow(aZombieType, 0, 0, true);
+                aSeedPacket->Deactivate();
+                aSeedPacket->WasPlanted(mGamepadIndex);
+                mGamepadState = MOVEMENT_STATE_NORMAL;
+                return;
+            }
             if (aZombieType == ZombieType::ZOMBIE_BUNGEE) {
                 Zombie *aBungeeZombie = mBoard->AddZombieInRow(aZombieType, aGridY, 0, false);
                 aBungeeZombie->mTargetCol = aGridX;
