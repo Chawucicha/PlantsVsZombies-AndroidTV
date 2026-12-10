@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         version: [ w111, v115 ]
-        build_type: [ release ]
+        build_type: [ debug ]
 
     steps:
       - name: Checkout
